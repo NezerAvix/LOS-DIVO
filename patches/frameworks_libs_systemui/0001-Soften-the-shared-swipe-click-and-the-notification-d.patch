@@ -1,0 +1,45 @@
+From 3cb254d39dcdf5c2c935014f167c1d715c7774d5 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Soften the shared swipe click and the notification drag.
+
+The back gesture and the sideways notification pull were too strong
+on the GT6 actuator. The click token is shared with launcher swipes.
+
+Change-Id: Ida442fb12915dee48890299a4aebe5cf67b9fb28
+---
+ .../android/msdl/data/repository/MSDLRepositoryImpl.kt    | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+index 81979a2..907b802 100644
+--- a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
++++ b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+@@ -214,11 +214,11 @@ internal class MSDLRepositoryImpl : MSDLRepository {
+                             listOf(
+                                 HapticCompositionPrimitive(
+                                     VibrationEffect.Composition.PRIMITIVE_CLICK,
+-                                    scale = 0.7f,
++                                    scale = 0.4f,
+                                     delayMillis = 0,
+                                 )
+                             ),
+-                            VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK),
++                            VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK),
+                         )
+                     },
+                 HapticToken.TAP_HIGH_EMPHASIS to
+@@ -271,8 +271,8 @@ internal class MSDLRepositoryImpl : MSDLRepository {
+                                 )
+                             },
+                             VibrationEffect.createWaveform(
+-                                longArrayOf(10, 20, 20, 10),
+-                                intArrayOf(10, 30, 50, 10),
++                                longArrayOf(8, 12, 12, 8),
++                                intArrayOf(0, 8, 14, 0),
+                                 -1,
+                             ),
+                         )
+-- 
+2.56.1
+

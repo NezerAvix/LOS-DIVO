@@ -1,0 +1,2 @@
+# Display and firmware drivers walk /mnt/vendor. Nothing is missing; the denial is noise.
+dontaudit kernel mnt_vendor_file:dir search;

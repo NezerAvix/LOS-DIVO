@@ -1,0 +1,2 @@
+# The face HAL probes audio debug properties and does not use them.
+dontaudit hal_oplus_face vendor_audio_debug_prop:file read;

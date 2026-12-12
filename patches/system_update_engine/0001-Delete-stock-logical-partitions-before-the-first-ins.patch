@@ -1,0 +1,86 @@
+From d90a25165b2fde2deb7a084896aefd720b1fbe72 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Delete stock logical partitions before the first install.
+
+ColorOS keeps both slots in the default group, so a snapshot update
+runs out of space on the GT6 super partition.
+
+Change-Id: I542e6ba9603005adc893da9ff8a44b0435f628c0
+---
+ aosp/dynamic_partition_control_android.cc | 15 +++++++++++++++
+ aosp/dynamic_partition_utils.cc           | 17 +++++++++++++++++
+ aosp/dynamic_partition_utils.h            |  3 ++-
+ 3 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/aosp/dynamic_partition_control_android.cc b/aosp/dynamic_partition_control_android.cc
+index 9453668c..312ee6ac 100644
+--- a/aosp/dynamic_partition_control_android.cc
++++ b/aosp/dynamic_partition_control_android.cc
+@@ -1036,6 +1036,21 @@ bool DynamicPartitionControlAndroid::PrepareSnapshotPartitionsForUpdate(
+     return false;
+   }
+ 
++  // A snapshot update leaves the new filesystem in COW partitions. Recovery
++  // cannot mount that, and ColorOS keeps the old logical partitions in the
++  // default group, so there is no room for the COW devices either. Fall
++  // through to the direct overwrite path, which deletes those partitions.
++  for (const auto* partition : builder->ListPartitionsInGroup(
++           android::fs_mgr::kDefaultGroup)) {
++    if (partition != nullptr &&
++        (android::base::EndsWith(partition->name(), "_a") ||
++         android::base::EndsWith(partition->name(), "_b"))) {
++      LOG(INFO) << "Logical partitions live in the default group. "
++                << "Skipping snapshots and replacing the super layout.";
++      return false;
++    }
++  }
++
+   TEST_AND_RETURN_FALSE(
+       CheckSuperPartitionAllocatableSpace(builder.get(), manifest, true));
+ 
+diff --git a/aosp/dynamic_partition_utils.cc b/aosp/dynamic_partition_utils.cc
+index b62b4359..1cca5940 100644
+--- a/aosp/dynamic_partition_utils.cc
++++ b/aosp/dynamic_partition_utils.cc
+@@ -34,6 +34,23 @@ void DeleteGroupsWithSuffix(MetadataBuilder* builder,
+       builder->RemoveGroupAndPartitions(group_name);
+     }
+   }
++
++  // RemoveGroupAndPartitions() refuses to delete the default group. ColorOS
++  // puts odm_b, my_stock_a and the rest there, so a sideload otherwise fails
++  // with a duplicate partition name and no free space.
++  std::vector<std::string> leftover;
++  for (const auto* partition :
++       builder->ListPartitionsInGroup(android::fs_mgr::kDefaultGroup)) {
++    if (partition != nullptr &&
++        android::base::EndsWith(partition->name(), suffix)) {
++      leftover.emplace_back(partition->name());
++    }
++  }
++  for (const auto& partition_name : leftover) {
++    LOG(INFO) << "Removing partition " << partition_name
++              << " from the default group";
++    builder->RemovePartition(partition_name);
++  }
+ }
+ 
+ }  // namespace chromeos_update_engine
+diff --git a/aosp/dynamic_partition_utils.h b/aosp/dynamic_partition_utils.h
+index 5a51d5e1..025c6c3f 100644
+--- a/aosp/dynamic_partition_utils.h
++++ b/aosp/dynamic_partition_utils.h
+@@ -24,7 +24,8 @@
+ namespace chromeos_update_engine {
+ 
+ // Delete all groups (and their partitions) in |builder| that have names
+-// ending with |suffix|.
++// ending with |suffix|. Also delete partitions with that suffix which stock
++// Realme/Oplus super metadata leaves in the unsuffixed "default" group.
+ void DeleteGroupsWithSuffix(android::fs_mgr::MetadataBuilder* builder,
+                             const std::string& suffix);
+ 
+-- 
+2.56.1
+

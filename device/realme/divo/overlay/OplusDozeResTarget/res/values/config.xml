@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- pick_up_motion reports 0 when the phone is lifted and 1 when it is set down. -->
+    <item name="pickup_sensor_value" format="float" type="dimen">0.0</item>
+</resources>

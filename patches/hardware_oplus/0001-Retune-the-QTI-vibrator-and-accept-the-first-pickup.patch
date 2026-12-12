@@ -1,0 +1,290 @@
+From 3c58d68d3074b90e1bc6717f82c92309059a1335 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Retune the QTI vibrator and accept the first pickup.
+
+Stock tick was a thud, and the pickup listener armed its cooldown
+before the lift, so the gesture never fired.
+
+Change-Id: I10cc794fe3ea87735b62142e3ab85deaf5bd7854
+---
+ aidl/vibrator/qti/Vibrator.cpp                | 147 +++++++++++++++++-
+ aidl/vibrator/qti/include/Vibrator.h          |   1 +
+ .../lineageos/settings/doze/PickupSensor.kt   |  28 ++--
+ 3 files changed, 155 insertions(+), 21 deletions(-)
+
+diff --git a/aidl/vibrator/qti/Vibrator.cpp b/aidl/vibrator/qti/Vibrator.cpp
+index d0a095a..5e3cc14 100644
+--- a/aidl/vibrator/qti/Vibrator.cpp
++++ b/aidl/vibrator/qti/Vibrator.cpp
+@@ -213,6 +213,20 @@ int InputFFDevice::play(int effectId, uint32_t timeoutMs, long* playLengthMs) {
+ 
+         memset(&effect, 0, sizeof(effect));
+         if (effectId != INVALID_VALUE) {
++#ifdef USE_EFFECT_STREAM
++            // Effect 0 is an 8 kHz impulse that rings when keys repeat. Effect 2
++            // ramps to full scale, so back and notification swipes feel like a thud.
++            // 9 and 14 are short 24 kHz taps from the stock waveform set.
++            if (effectId == static_cast<int>(Effect::CLICK) ||
++                effectId == static_cast<int>(Effect::TEXTURE_TICK)) {
++                effectId = 9;
++                mCurrMagnitude /= 2;
++            } else if (effectId == static_cast<int>(Effect::TICK)) {
++                // Full stock tick is a thud. The short tap was barely felt.
++                // Keep the stock shape at about 60 percent drive.
++                mCurrMagnitude = mCurrMagnitude * 3 / 5;
++            }
++#endif
+             data[0] = effectId;
+             effect.type = FF_PERIODIC;
+             effect.u.periodic.waveform = FF_CUSTOM;
+@@ -326,6 +340,16 @@ int InputFFDevice::playEffect(int effectId, EffectStrength es, long* playLengthM
+     return play(effectId, INVALID_VALUE, playLengthMs);
+ }
+ 
++int InputFFDevice::playScaled(int effectId, float scale, long* playLengthMs) {
++    if (scale < 0.0f) scale = 0.0f;
++    if (scale > 1.0f) scale = 1.0f;
++    // Scale from silence. The old mapping floored every primitive at LIGHT,
++    // so a keyboard tick was almost as hard as a button click.
++    mCurrMagnitude = (int16_t)(scale * (STRONG_MAGNITUDE / 2));
++    if (scale > 0.0f && mCurrMagnitude < 0x1000) mCurrMagnitude = 0x1000;
++    return play(effectId, INVALID_VALUE, playLengthMs);
++}
++
+ LedVibratorDevice::LedVibratorDevice() {
+     char devicename[PATH_MAX];
+     int fd;
+@@ -424,6 +448,9 @@ ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
+     if (ff.mSupportGain) *_aidl_return |= IVibrator::CAP_AMPLITUDE_CONTROL;
+     if (ff.mSupportEffects) *_aidl_return |= IVibrator::CAP_PERFORM_CALLBACK;
+     if (ff.mSupportExternalControl) *_aidl_return |= IVibrator::CAP_EXTERNAL_CONTROL;
++#ifdef USE_EFFECT_STREAM
++    if (ff.mSupportEffects) *_aidl_return |= IVibrator::CAP_COMPOSE_EFFECTS;
++#endif
+ 
+     ALOGD("QTI Vibrator reporting capabilities: %d", *_aidl_return);
+     return ndk::ScopedAStatus::ok();
+@@ -526,7 +553,11 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength es,
+         // Return magic value for play length so that we won't end up calling on() / off()
+         playLengthMs = 150;
+     } else {
++#ifdef USE_EFFECT_STREAM
++        if (effect < Effect::CLICK || effect > Effect::TEXTURE_TICK)
++#else
+         if (effect < Effect::CLICK || effect > Effect::HEAVY_CLICK)
++#endif
+             return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
+ 
+         if (es != EffectStrength::LIGHT && es != EffectStrength::MEDIUM &&
+@@ -555,8 +586,19 @@ ndk::ScopedAStatus Vibrator::getSupportedEffects(std::vector<Effect>* _aidl_retu
+         *_aidl_return = {Effect::CLICK, Effect::DOUBLE_CLICK, Effect::TICK, Effect::HEAVY_CLICK,
+                          Effect::TEXTURE_TICK};
+     } else {
++#ifdef USE_EFFECT_STREAM
++        *_aidl_return = {Effect::CLICK,       Effect::DOUBLE_CLICK, Effect::TICK,
++                         Effect::THUD,        Effect::POP,          Effect::HEAVY_CLICK,
++                         Effect::RINGTONE_1,  Effect::RINGTONE_2,   Effect::RINGTONE_3,
++                         Effect::RINGTONE_4,  Effect::RINGTONE_5,   Effect::RINGTONE_6,
++                         Effect::RINGTONE_7,  Effect::RINGTONE_8,   Effect::RINGTONE_9,
++                         Effect::RINGTONE_10, Effect::RINGTONE_11,  Effect::RINGTONE_12,
++                         Effect::RINGTONE_13, Effect::RINGTONE_14,  Effect::RINGTONE_15,
++                         Effect::TEXTURE_TICK};
++#else
+         *_aidl_return = {Effect::CLICK, Effect::DOUBLE_CLICK, Effect::TICK,
+                          Effect::THUD,  Effect::POP,          Effect::HEAVY_CLICK};
++#endif
+     }
+     return ndk::ScopedAStatus::ok();
+ }
+@@ -595,27 +637,116 @@ ndk::ScopedAStatus Vibrator::setExternalControl(bool enabled) {
+     return ndk::ScopedAStatus::ok();
+ }
+ 
+-ndk::ScopedAStatus Vibrator::getCompositionDelayMax(int32_t* maxDelayMs __unused) {
++#ifdef USE_EFFECT_STREAM
++static int PrimitiveToEffectId(CompositePrimitive primitive) {
++    switch (primitive) {
++        case CompositePrimitive::CLICK:
++            return 9;
++        case CompositePrimitive::THUD:
++            return static_cast<int>(Effect::THUD);
++        case CompositePrimitive::QUICK_RISE:
++            return static_cast<int>(Effect::POP);
++        case CompositePrimitive::SLOW_RISE:
++            return static_cast<int>(Effect::THUD);
++        case CompositePrimitive::QUICK_FALL:
++            return static_cast<int>(Effect::HEAVY_CLICK);
++        case CompositePrimitive::LIGHT_TICK:
++            return 9;
++        default:
++            return -1;
++    }
++}
++#endif
++
++ndk::ScopedAStatus Vibrator::getCompositionDelayMax(int32_t* maxDelayMs) {
++#ifdef USE_EFFECT_STREAM
++    *maxDelayMs = 1000;
++    return ndk::ScopedAStatus::ok();
++#else
++    (void)maxDelayMs;
+     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++#endif
+ }
+ 
+-ndk::ScopedAStatus Vibrator::getCompositionSizeMax(int32_t* maxSize __unused) {
++ndk::ScopedAStatus Vibrator::getCompositionSizeMax(int32_t* maxSize) {
++#ifdef USE_EFFECT_STREAM
++    *maxSize = 16;
++    return ndk::ScopedAStatus::ok();
++#else
++    (void)maxSize;
+     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++#endif
+ }
+ 
+-ndk::ScopedAStatus Vibrator::getSupportedPrimitives(
+-        std::vector<CompositePrimitive>* supported __unused) {
++ndk::ScopedAStatus Vibrator::getSupportedPrimitives(std::vector<CompositePrimitive>* supported) {
++#ifdef USE_EFFECT_STREAM
++    *supported = {CompositePrimitive::NOOP,        CompositePrimitive::CLICK,
++                  CompositePrimitive::THUD,        CompositePrimitive::QUICK_RISE,
++                  CompositePrimitive::SLOW_RISE,   CompositePrimitive::QUICK_FALL,
++                  CompositePrimitive::LIGHT_TICK};
++    return ndk::ScopedAStatus::ok();
++#else
++    (void)supported;
+     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++#endif
+ }
+ 
+-ndk::ScopedAStatus Vibrator::getPrimitiveDuration(CompositePrimitive primitive __unused,
+-                                                  int32_t* durationMs __unused) {
++ndk::ScopedAStatus Vibrator::getPrimitiveDuration(CompositePrimitive primitive,
++                                                  int32_t* durationMs) {
++#ifdef USE_EFFECT_STREAM
++    switch (primitive) {
++        case CompositePrimitive::NOOP:
++            *durationMs = 0;
++            break;
++        case CompositePrimitive::LIGHT_TICK:
++            *durationMs = 12;
++            break;
++        case CompositePrimitive::CLICK:
++        case CompositePrimitive::QUICK_FALL:
++            *durationMs = 20;
++            break;
++        default:
++            *durationMs = 30;
++            break;
++    }
++    return ndk::ScopedAStatus::ok();
++#else
++    (void)primitive;
++    (void)durationMs;
+     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++#endif
+ }
+ 
+-ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composite __unused,
+-                                     const std::shared_ptr<IVibratorCallback>& callback __unused) {
++ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composite,
++                                     const std::shared_ptr<IVibratorCallback>& callback) {
++#ifdef USE_EFFECT_STREAM
++    if (ledVib.mDetected || !ff.mSupportEffects)
++        return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++
++    for (const auto& effect : composite) {
++        if (effect.primitive != CompositePrimitive::NOOP &&
++            PrimitiveToEffectId(effect.primitive) < 0)
++            return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++    }
++
++    auto* device = &ff;
++    std::thread([device, composite, callback] {
++        for (const auto& effect : composite) {
++            if (effect.delayMs > 0) usleep(effect.delayMs * 1000);
++            if (effect.primitive == CompositePrimitive::NOOP) continue;
++            long playLengthMs = 0;
++            device->playScaled(PrimitiveToEffectId(effect.primitive), effect.scale, &playLengthMs);
++            if (playLengthMs > 0) usleep(playLengthMs * 1000);
++        }
++        if (callback != nullptr) callback->onComplete();
++    }).detach();
++
++    return ndk::ScopedAStatus::ok();
++#else
++    (void)composite;
++    (void)callback;
+     return ndk::ScopedAStatus(AStatus_fromExceptionCode(EX_UNSUPPORTED_OPERATION));
++#endif
+ }
+ 
+ ndk::ScopedAStatus Vibrator::getSupportedAlwaysOnEffects(
+diff --git a/aidl/vibrator/qti/include/Vibrator.h b/aidl/vibrator/qti/include/Vibrator.h
+index 97c3cb4..7b4460a 100644
+--- a/aidl/vibrator/qti/include/Vibrator.h
++++ b/aidl/vibrator/qti/include/Vibrator.h
+@@ -40,6 +40,7 @@ class InputFFDevice {
+   public:
+     InputFFDevice();
+     int playEffect(int effectId, EffectStrength es, long* playLengthMs);
++    int playScaled(int effectId, float scale, long* playLengthMs);
+     int on(int32_t timeoutMs);
+     int off();
+     int setAmplitude(uint8_t amplitude);
+diff --git a/packages/Doze/src/org/lineageos/settings/doze/PickupSensor.kt b/packages/Doze/src/org/lineageos/settings/doze/PickupSensor.kt
+index 6754815..b842516 100644
+--- a/packages/Doze/src/org/lineageos/settings/doze/PickupSensor.kt
++++ b/packages/Doze/src/org/lineageos/settings/doze/PickupSensor.kt
+@@ -32,23 +32,26 @@ class PickupSensor(
+ 
+     override fun onSensorChanged(event: SensorEvent) {
+         if (DEBUG) Log.d(TAG, "Got sensor event: ${event.values[0]}")
++        if (event.values[0] != sensorValue) {
++            return
++        }
++        // Only a real pickup starts the cooldown. Arming it on enable, or on the
++        // "set down" event, drops the lift that follows the power button.
+         val delta = SystemClock.elapsedRealtime() - entryTimestamp
+         if (delta < MIN_PULSE_INTERVAL_MS) {
+             return
+         }
+         entryTimestamp = SystemClock.elapsedRealtime()
+-        if (event.values[0] == sensorValue) {
+-            if (Utils.isPickUpSetToWake(context)) {
+-                wakeLock.acquire(WAKELOCK_TIMEOUT_MS)
+-                powerManager.wakeUpWithProximityCheck(
+-                    SystemClock.uptimeMillis(),
+-                    PowerManager.WAKE_REASON_GESTURE,
+-                    TAG,
+-                    Display.DEFAULT_DISPLAY,
+-                )
+-            } else {
+-                Utils.launchDozePulse(context)
+-            }
++        if (Utils.isPickUpSetToWake(context)) {
++            wakeLock.acquire(WAKELOCK_TIMEOUT_MS)
++            powerManager.wakeUpWithProximityCheck(
++                SystemClock.uptimeMillis(),
++                PowerManager.WAKE_REASON_GESTURE,
++                TAG,
++                Display.DEFAULT_DISPLAY,
++            )
++        } else {
++            Utils.launchDozePulse(context)
+         }
+     }
+ 
+@@ -58,7 +61,6 @@ class PickupSensor(
+         if (sensor != null) {
+             Log.d(TAG, "Enabling")
+             executorService.submit {
+-                entryTimestamp = SystemClock.elapsedRealtime()
+                 sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+             }
+         }
+-- 
+2.56.1
+

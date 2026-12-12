@@ -1,0 +1,32 @@
+From 73226fbc7a5bf1535ea275b48373ea70bf2cedf5 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Read pineapple skin temperature from shell_back.
+
+The camera treated a missing skin sensor as severe throttling while
+the phone was cold.
+
+Change-Id: I0cc79d84094471380a47e5f4fc4a3976bb00a24b
+---
+ thermalConfig.cpp | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/thermalConfig.cpp b/thermalConfig.cpp
+index f9ad3fb..7c0198d 100644
+--- a/thermalConfig.cpp
++++ b/thermalConfig.cpp
+@@ -1623,7 +1623,10 @@ namespace thermal {
+ 		},
+ 		{
+ 			TemperatureType::SKIN,
+-			{ "skin-msm-therm" },
++			// skin-msm-therm sits on the SoC and crosses 50 C while the case
++			// is still cool, which makes the camera report severe throttling.
++			// shell_back is the outer case sensor ColorOS uses.
++			{ "shell_back" },
+ 			"skin",
+ 			{
+ 			[LIGHT] = 48000,
+-- 
+2.56.1
+

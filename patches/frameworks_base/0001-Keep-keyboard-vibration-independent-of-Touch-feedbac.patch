@@ -1,0 +1,39 @@
+From ba72f9cce6d89fcb408631a0cfae8827fb11a43a Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Keep keyboard vibration independent of Touch feedback.
+
+IME haptics follow the keyboard switch. Copying the touch intensity
+turned the keyboard off whenever Touch feedback was disabled.
+
+Change-Id: Ia526bb654529dbf3f99714ec7bbbf1a16adfd805
+---
+ .../android/server/vibrator/VibrationSettings.java    | 11 ++++-------
+ 1 file changed, 4 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/vibrator/VibrationSettings.java b/services/core/java/com/android/server/vibrator/VibrationSettings.java
+index a3de4b6c6faa..b6b878fc309f 100644
+--- a/services/core/java/com/android/server/vibrator/VibrationSettings.java
++++ b/services/core/java/com/android/server/vibrator/VibrationSettings.java
+@@ -601,14 +601,11 @@ final class VibrationSettings {
+                 mCurrentVibrationIntensities.put(USAGE_TOUCH, hapticFeedbackIntensity);
+             }
+ 
+-            if (mVibrationConfig.isKeyboardVibrationSettingsSupported()) {
+-                if (mVibrationConfig.isKeyboardVibrationSettingsIntensitySupported()) {
+-                    mCurrentVibrationIntensities.put(USAGE_IME_FEEDBACK, keyboardSliderIntensity);
+-                } else {
+-                    mCurrentVibrationIntensities.put(USAGE_IME_FEEDBACK, keyboardToggleIntensity);
+-                }
++            // Keyboard haptics follow KEYBOARD_VIBRATION_ENABLED, not Touch feedback.
++            if (mVibrationConfig.isKeyboardVibrationSettingsIntensitySupported()) {
++                mCurrentVibrationIntensities.put(USAGE_IME_FEEDBACK, keyboardSliderIntensity);
+             } else {
+-                mCurrentVibrationIntensities.put(USAGE_IME_FEEDBACK, hapticFeedbackIntensity);
++                mCurrentVibrationIntensities.put(USAGE_IME_FEEDBACK, keyboardToggleIntensity);
+             }
+ 
+             // A11y is not disabled by any haptic feedback setting.
+-- 
+2.56.1
+

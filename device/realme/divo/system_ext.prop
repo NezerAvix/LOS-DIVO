@@ -1,0 +1,6 @@
+# IFAA
+sys.oplus.ifaa.model=realme-R23631
+
+# These names are not vendor properties, so vendor build.prop drops them.
+bluetooth_name=realme GT6
+device_tether_name=realme GT6

@@ -1,0 +1,49 @@
+From d4400d53c84717b8db256df75c207c7e3eb3f162 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 12 Dec 2026 08:50:27 +0300
+Subject: [PATCH] Dismiss the thermal warning when the device is cool.
+
+Aperture kept the indefinite snackbar up on NONE and LIGHT.
+
+Change-Id: I9dbd115e18b4997fde219a246b6f8d9c65ef3e5e
+---
+ .../main/java/org/lineageos/aperture/CameraActivity.kt   | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 5d3c6fa..3199e51 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -1058,10 +1058,13 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+             }
+         }
+ 
++        var thermalSnackBar: Snackbar? = null
++
+         launch {
+             viewModel.thermalStatus.collectLatest { thermalStatus ->
+                 val showSnackBar = { stringId: Int ->
+-                    Snackbar.make(
++                    thermalSnackBar?.dismiss()
++                    thermalSnackBar = Snackbar.make(
+                         secondaryBottomBarLayout,
+                         stringId,
+                         Snackbar.LENGTH_INDEFINITE
+@@ -1070,12 +1073,12 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                         .setAction(android.R.string.ok) {
+                             // Do nothing
+                         }
+-                        .show()
++                        .also { it.show() }
+                 }
+ 
+                 when (thermalStatus) {
+                     ThermalStatus.NONE,
+-                    ThermalStatus.LIGHT -> Unit
++                    ThermalStatus.LIGHT -> thermalSnackBar?.dismiss()
+ 
+                     ThermalStatus.MODERATE -> {
+                         showSnackBar(R.string.thermal_status_moderate)
+-- 
+2.56.1
+

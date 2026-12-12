@@ -1,0 +1,4 @@
+# Apps must be able to read the market name. vendor_default_prop is hidden from them,
+# and the Oplus fallback for an unreadable value is the Chinese model name.
+ro.vendor.oplus.market.enname    u:object_r:vendor_public_vendor_default_prop:s0
+ro.vendor.oplus.market.name      u:object_r:vendor_public_vendor_default_prop:s0
