@@ -16,4 +16,8 @@
 
     <!-- Default radius of the software rounded corners. -->
     <dimen name="rounded_corner_radius">115px</dimen>
+
+    <!-- 28dp cuts into content that starts at the 8dp widget host padding.
+         16dp keeps that corner inside the clip. -->
+    <dimen name="system_app_widget_background_radius">16dp</dimen>
 </resources>
