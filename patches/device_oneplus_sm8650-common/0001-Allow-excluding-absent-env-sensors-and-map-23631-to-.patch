@@ -1,0 +1,55 @@
+From 3f309a26e706da5c6101dd28115ed22f2b18bc82 Mon Sep 17 00:00:00 2001
+From: NezerAvix <nezeravix@gmail.com>
+Date: Sun, 13 Dec 2026 10:18:40 +0300
+Subject: [PATCH] Allow excluding absent env sensors and map 23631 to CN.
+
+Change-Id: I3b12544f40e0623a8d8449b141ab7a5cc87b5bec
+---
+ common.mk           | 10 +++++++---
+ init/init_oplus.cpp |  1 +
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/common.mk b/common.mk
+index c830e60..38b3028 100644
+--- a/common.mk
++++ b/common.mk
+@@ -366,17 +366,21 @@ PRODUCT_PACKAGES += \
+ 
+ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.sensor.accelerometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.accelerometer.xml \
+-    frameworks/native/data/etc/android.hardware.sensor.ambient_temperature.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.ambient_temperature.xml \
+-    frameworks/native/data/etc/android.hardware.sensor.barometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.barometer.xml \
+     frameworks/native/data/etc/android.hardware.sensor.compass.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.compass.xml \
+     frameworks/native/data/etc/android.hardware.sensor.dynamic.head_tracker.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.dynamic.head_tracker.xml \
+     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
+     frameworks/native/data/etc/android.hardware.sensor.hifi_sensors.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.hifi_sensors.xml \
+     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
+-    frameworks/native/data/etc/android.hardware.sensor.relative_humidity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.relative_humidity.xml \
+     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
+     frameworks/native/data/etc/android.hardware.sensor.stepdetector.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepdetector.xml
+ 
++ifneq ($(TARGET_EXCLUDE_ENV_SENSORS),true)
++PRODUCT_COPY_FILES += \
++    frameworks/native/data/etc/android.hardware.sensor.ambient_temperature.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.ambient_temperature.xml \
++    frameworks/native/data/etc/android.hardware.sensor.barometer.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.barometer.xml \
++    frameworks/native/data/etc/android.hardware.sensor.relative_humidity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.relative_humidity.xml
++endif
++
+ ifneq ($(TARGET_IS_TABLET),true)
+ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.sensor.proximity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.proximity.xml
+diff --git a/init/init_oplus.cpp b/init/init_oplus.cpp
+index 3a8ed0e..bc46d36 100644
+--- a/init/init_oplus.cpp
++++ b/init/init_oplus.cpp
+@@ -73,6 +73,7 @@ void vendor_process_bootenv() {
+         }
+ 
+         switch (prj_id) {
++            case 23631:
+             case 23926:
+             case 23927:
+                 InitPropertySet("ro.boot.hardware.revision", "CN");
+-- 
+2.56.1
+

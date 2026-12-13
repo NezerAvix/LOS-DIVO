@@ -1,0 +1,2 @@
+# oplus_sensor_fb checks QTI AON presence property.
+get_prop(vendor_sensors, vendor_qc_aon_prop)

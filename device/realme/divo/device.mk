@@ -71,6 +71,10 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init/init.divo.face.rc:$(TARGET_COPY_OUT_ODM)/etc/init/init.divo.face.rc
 
+# Sensors
+# RMX3800 does not ship barometer, ambient temperature, or relative humidity hardware.
+TARGET_EXCLUDE_ENV_SENSORS := true
+
 # Inherit from the common OEM chipset makefile.
 $(call inherit-product, device/oneplus/sm8650-common/common.mk)
 

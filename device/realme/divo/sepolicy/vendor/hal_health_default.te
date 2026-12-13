@@ -1,0 +1,2 @@
+# Health HAL reads the QTI SoC name property on startup.
+get_prop(hal_health_default, vendor_soc_name_prop)

@@ -1,0 +1,2 @@
+# Unprivileged domains (e.g. updater_app) probe QSPM HAL on startup.
+dontaudit domain vendor_hal_qspmhal_service:service_manager find;

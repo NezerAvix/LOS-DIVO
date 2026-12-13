@@ -1,4 +1,4 @@
-From 18a3cc1f299e03c028fd6b60fba9198d06e67c1a Mon Sep 17 00:00:00 2001
+From 54761a03dc841c97617136875bde3e84d8afa477 Mon Sep 17 00:00:00 2001
 From: jordan <jordan@localhost>
 Date: Sun, 13 Dec 2026 09:52:24 +0300
 Subject: [PATCH] Keep widgets past the first screen tappable.
@@ -11,8 +11,8 @@ Change-Id: I84bc50d8fb4be04fec7e60aa387039327a579288
 ---
  .../ui/components/WidgetAppsList.kt           | 194 +++++++++---------
  .../ui/components/WidgetPreviewHostView.kt    |   5 +
- .../widgetpicker/ui/components/WidgetsGrid.kt |   3 +-
- 3 files changed, 105 insertions(+), 97 deletions(-)
+ .../widgetpicker/ui/components/WidgetsGrid.kt |   4 +-
+ 3 files changed, 106 insertions(+), 97 deletions(-)
 
 diff --git a/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetAppsList.kt b/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetAppsList.kt
 index 5d18560b0b..f80dc92b16 100644
@@ -272,23 +272,24 @@ index 0067f1fda4..f3531a842e 100644
       * Sets the size of the app widget host view, so that widget can constraint the contents to the
       * given size.
 diff --git a/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetsGrid.kt b/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetsGrid.kt
-index 9961e749a6..bf148357a3 100644
+index 9961e749a6..6d5a797b8b 100644
 --- a/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetsGrid.kt
 +++ b/modules/widgetpicker/src/com/android/launcher3/widgetpicker/ui/components/WidgetsGrid.kt
-@@ -18,7 +18,6 @@ package com.android.launcher3.widgetpicker.ui.components
+@@ -18,7 +18,7 @@ package com.android.launcher3.widgetpicker.ui.components
  
  import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.Column
 -import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
  import androidx.compose.foundation.layout.padding
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.getValue
-@@ -215,7 +214,7 @@ private fun Previews(
+@@ -215,7 +215,7 @@ private fun Previews(
          Box(
              contentAlignment = Alignment.BottomCenter,
              modifier =
 -                Modifier.fillMaxSize().clearAndSetSemantics {
-+                Modifier.clearAndSetSemantics {
++                Modifier.fillMaxWidth().clearAndSetSemantics {
                      testTag = buildWidgetPickerTestTag(WIDGET_PREVIEW_TEST_TAG)
                  },
          ) {
