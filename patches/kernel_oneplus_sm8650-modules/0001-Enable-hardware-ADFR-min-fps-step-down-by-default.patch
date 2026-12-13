@@ -1,0 +1,73 @@
+From 80a11af3ad57231bf57181e7e9a5078fcd63c6f0 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sun, 13 Dec 2026 12:00:26 +0300
+Subject: [PATCH] Enable hardware ADFR min-fps step-down by default.
+
+Change-Id: I7c249ba434f7dc5aeb52696bb9a19b9370abfe3d
+---
+ .../display-drivers/oplus/oplus_adfr.c        | 28 +++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/qcom/opensource/display-drivers/oplus/oplus_adfr.c b/qcom/opensource/display-drivers/oplus/oplus_adfr.c
+index 4cd4c1df91..2a4f89d26d 100644
+--- a/qcom/opensource/display-drivers/oplus/oplus_adfr.c
++++ b/qcom/opensource/display-drivers/oplus/oplus_adfr.c
+@@ -77,6 +77,9 @@ unsigned int oplus_adfr_display_id = OPLUS_ADFR_PRIMARY_DISPLAY;
+ EXPORT_SYMBOL(oplus_adfr_display_id);
+ /* adfr global structure */
+ static struct oplus_adfr_params g_oplus_adfr_params[2] = {0};
++/* Defer default min_fps update by 1 frame after power-on/timing-switch
++ * so adfr-min-fps-2-command never collides with timing-switch + pwm-switch. */
++static unsigned int g_sa_min_fps_reset_delay[2] = {0};
+ 
+ /* -------------------- extern -------------------- */
+ /* extern params */
+@@ -1730,6 +1733,14 @@ int oplus_adfr_sa_handle(void *sde_encoder_virt)
+ 		OPLUS_ADFR_TRACE_INT("oplus_adfr_fakeframe_updated", p_oplus_adfr_params->fakeframe_updated);
+ 	}
+ 
++	if (p_oplus_adfr_params->sa_min_fps_updated) {
++		unsigned int display_id = (p_oplus_adfr_params == &g_oplus_adfr_params[1]) ? 1 : 0;
++		if (g_sa_min_fps_reset_delay[display_id] > 0) {
++			g_sa_min_fps_reset_delay[display_id]--;
++			goto skip_sa_min_fps_update;
++		}
++	}
++
+ #ifdef OPLUS_FEATURE_DISPLAY_ONSCREENFINGERPRINT
+ 	/* fixed max min fps can be set in hbm on, and update it after hbm off */
+ 	if (oplus_ofp_is_supported() && !oplus_ofp_oled_capacitive_is_enabled()
+@@ -1765,6 +1776,7 @@ int oplus_adfr_sa_handle(void *sde_encoder_virt)
+ 		}
+ 	}
+ 
++skip_sa_min_fps_update:
+ 	OPLUS_ADFR_TRACE_END("oplus_adfr_sa_handle");
+ 
+ 	ADFR_DEBUG("end\n");
+@@ -1823,8 +1835,20 @@ int oplus_adfr_status_reset(void *dsi_panel)
+ 			ADFR_ERR("failed to update fakeframe status, rc=%d\n", rc);
+ 		}
+ 
+-		p_oplus_adfr_params->sa_min_fps = refresh_rate;
+-		p_oplus_adfr_params->sa_min_fps_updated = false;
++		if (oplus_adfr_decreasing_step_is_enabled(p_oplus_adfr_params) &&
++				panel->cur_mode->priv_info &&
++				panel->cur_mode->priv_info->oplus_adfr_min_fps_mapping_table_count > 0) {
++			unsigned int count = panel->cur_mode->priv_info->oplus_adfr_min_fps_mapping_table_count;
++			/* Open-source QTI HWC does not drive CONNECTOR_PROP_ADFR_MIN_FPS;
++			 * arm DDIC hardware step-down (e.g. 120 -> 10 -> 5 -> 1 Hz) by default. */
++			p_oplus_adfr_params->sa_min_fps =
++				panel->cur_mode->priv_info->oplus_adfr_min_fps_mapping_table[count - 1];
++			p_oplus_adfr_params->sa_min_fps_updated = true;
++			g_sa_min_fps_reset_delay[(p_oplus_adfr_params == &g_oplus_adfr_params[1]) ? 1 : 0] = 1;
++		} else {
++			p_oplus_adfr_params->sa_min_fps = refresh_rate;
++			p_oplus_adfr_params->sa_min_fps_updated = false;
++		}
+ 		if (oplus_adfr_high_precision_sa_mode_is_enabled(p_oplus_adfr_params)) {
+ 			p_oplus_adfr_params->sa_high_precision_fps_updated = false;
+ 		}
+-- 
+2.56.1
+

@@ -1,0 +1,256 @@
+From 498f6e76c2e41a2069ba58145bf2b8d8f779c1af Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sun, 13 Dec 2026 12:46:54 +0300
+Subject: [PATCH] Read Oplus hardware TE refresh rate in RefreshRateOverlay.
+
+Change-Id: I7188fd34d54454b8f0ec0a55cac452bec7ee0b8a
+---
+ .../surfaceflinger/RefreshRateOverlay.cpp     | 151 ++++++++++++++++--
+ services/surfaceflinger/RefreshRateOverlay.h  |  18 +++
+ 2 files changed, 154 insertions(+), 15 deletions(-)
+
+diff --git a/services/surfaceflinger/RefreshRateOverlay.cpp b/services/surfaceflinger/RefreshRateOverlay.cpp
+index 9fd1faf56b..47fa2ccbaa 100644
+--- a/services/surfaceflinger/RefreshRateOverlay.cpp
++++ b/services/surfaceflinger/RefreshRateOverlay.cpp
+@@ -15,6 +15,8 @@
+  */
+ 
+ #include <algorithm>
++#include <cstdio>
++#include <fstream>
+ 
+ #include <common/FlagManager.h>
+ #include "Client.h"
+@@ -179,9 +181,13 @@ RefreshRateOverlay::RefreshRateOverlay(ConstructorTag, FpsRange fpsRange,
+             .setLayer(mSurfaceControl->get(), INT32_MAX - 2)
+             .setTrustedOverlay(mSurfaceControl->get(), true)
+             .apply();
++
++    startTeMonitor();
+ }
+ 
+ RefreshRateOverlay::~RefreshRateOverlay() {
++    stopTeMonitor();
++
+     for (const auto& pair : mBufferCache) {
+         for (const sp<GraphicBuffer>& buffer : pair.second) {
+             android::removeBufferFromLocalCache(buffer);
+@@ -192,6 +198,89 @@ RefreshRateOverlay::~RefreshRateOverlay() {
+     mSurfaceControl.reset();
+ }
+ 
++namespace {
++constexpr const char* kOplusTestTePath = "/sys/kernel/oplus_display/test_te";
++
++bool writeTestTe(const char* value) {
++    std::ofstream out(kOplusTestTePath);
++    if (!out.is_open()) return false;
++    out << value;
++    out.flush();
++    return out.good();
++}
++
++int readTestTeFps() {
++    std::ifstream in(kOplusTestTePath);
++    if (!in.is_open()) return 0;
++    int fps = 0;
++    in >> fps;
++    return in.fail() ? 0 : fps;
++}
++} // namespace
++
++void RefreshRateOverlay::startTeMonitor() {
++    if (!writeTestTe("1\n")) {
++        return;
++    }
++    mTeActive.store(true, std::memory_order_release);
++    mStopTeThread = false;
++    mTePollThread = std::thread(&RefreshRateOverlay::teMonitorLoop, this);
++}
++
++void RefreshRateOverlay::stopTeMonitor() {
++    if (!mTeActive.exchange(false, std::memory_order_acq_rel)) {
++        return;
++    }
++    {
++        std::lock_guard<std::mutex> lock(mTeCvMutex);
++        mStopTeThread = true;
++    }
++    mTeCv.notify_all();
++    if (mTePollThread.joinable()) {
++        mTePollThread.join();
++    }
++    writeTestTe("0\n");
++}
++
++void RefreshRateOverlay::teMonitorLoop() {
++    constexpr auto kPollInterval = std::chrono::milliseconds(200);
++    constexpr auto kSelfWakeSuppress = std::chrono::milliseconds(600);
++
++    std::unique_lock<std::mutex> cvLock(mTeCvMutex);
++    while (!mStopTeThread) {
++        mTeCv.wait_for(cvLock, kPollInterval, [this] { return mStopTeThread; });
++        if (mStopTeThread) break;
++
++        const int teFps = readTestTeFps();
++        if (teFps <= 0) continue;
++
++        const auto now = std::chrono::steady_clock::now();
++        if (teFps == mLastDisplayedTeFps) continue;
++
++        // Redrawing the overlay itself sends one DSI frame that briefly wakes
++        // the LTPO DDIC out of 1 Hz. Suppress upward bounces right after our
++        // own redraw so a static screen settles back to 1 Hz without oscillating.
++        if (mLastDisplayedTeFps > 0 && teFps > mLastDisplayedTeFps &&
++            (now - mLastTeRedrawTime) < kSelfWakeSuppress) {
++            continue;
++        }
++
++        sp<GraphicBuffer> buffer;
++        {
++            std::lock_guard<std::mutex> lock(mMutex);
++            if (!mSurfaceControl || !mRenderFps) continue;
++            const auto& buffers =
++                    getOrCreateBuffers(Fps::fromValue(static_cast<float>(teFps)), *mRenderFps,
++                                       mIsVrrIdle);
++            if (buffers.empty() || mFrame >= buffers.size()) continue;
++            buffer = buffers[mFrame];
++        }
++        createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
++        mLastDisplayedTeFps = teFps;
++        mLastTeRedrawTime = now;
++    }
++}
++
+ bool RefreshRateOverlay::initCheck() const {
+     return mSurfaceControl != nullptr;
+ }
+@@ -281,34 +370,66 @@ void RefreshRateOverlay::setLayerStack(ui::LayerStack stack) {
+ }
+ 
+ void RefreshRateOverlay::changeRefreshRate(Fps refreshRate, Fps renderFps) {
+-    mRefreshRate = refreshRate;
+-    mRenderFps = renderFps;
+-    const auto buffer = getOrCreateBuffers(refreshRate, renderFps, mIsVrrIdle)[mFrame];
++    sp<GraphicBuffer> buffer;
++    {
++        std::lock_guard<std::mutex> lock(mMutex);
++        mRefreshRate = refreshRate;
++        mRenderFps = renderFps;
++        if (mTeActive.load(std::memory_order_acquire) && mLastDisplayedTeFps > 0) {
++            return;
++        }
++        const auto& buffers = getOrCreateBuffers(refreshRate, renderFps, mIsVrrIdle);
++        if (buffers.empty() || mFrame >= buffers.size()) return;
++        buffer = buffers[mFrame];
++    }
+     createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
+ }
+ 
+ void RefreshRateOverlay::onVrrIdle(bool idle) {
+-    mIsVrrIdle = idle;
+-    if (!mRefreshRate || !mRenderFps) return;
+-
+-    const auto buffer = getOrCreateBuffers(*mRefreshRate, *mRenderFps, mIsVrrIdle)[mFrame];
++    sp<GraphicBuffer> buffer;
++    {
++        std::lock_guard<std::mutex> lock(mMutex);
++        mIsVrrIdle = idle;
++        if (!mRefreshRate || !mRenderFps) return;
++        if (mTeActive.load(std::memory_order_acquire) && mLastDisplayedTeFps > 0) {
++            return;
++        }
++        const auto& buffers = getOrCreateBuffers(*mRefreshRate, *mRenderFps, mIsVrrIdle);
++        if (buffers.empty() || mFrame >= buffers.size()) return;
++        buffer = buffers[mFrame];
++    }
+     createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
+ }
+ 
+ void RefreshRateOverlay::changeRenderRate(Fps renderFps) {
+-    if (mFeatures.test(Features::RenderRate) && mRefreshRate) {
++    sp<GraphicBuffer> buffer;
++    {
++        std::lock_guard<std::mutex> lock(mMutex);
++        if (!mFeatures.test(Features::RenderRate) || !mRefreshRate) return;
+         mRenderFps = renderFps;
+-        const auto buffer = getOrCreateBuffers(*mRefreshRate, renderFps, mIsVrrIdle)[mFrame];
+-        createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
++        const Fps shownRate = (mTeActive.load(std::memory_order_acquire) && mLastDisplayedTeFps > 0)
++                ? Fps::fromValue(mLastDisplayedTeFps)
++                : *mRefreshRate;
++        const auto& buffers = getOrCreateBuffers(shownRate, renderFps, mIsVrrIdle);
++        if (buffers.empty() || mFrame >= buffers.size()) return;
++        buffer = buffers[mFrame];
+     }
++    createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
+ }
+ 
+ void RefreshRateOverlay::animate() {
+-    if (!mFeatures.test(Features::Spinner) || !mRefreshRate) return;
+-
+-    const auto& buffers = getOrCreateBuffers(*mRefreshRate, *mRenderFps, mIsVrrIdle);
+-    mFrame = (mFrame + 1) % buffers.size();
+-    const auto buffer = buffers[mFrame];
++    sp<GraphicBuffer> buffer;
++    {
++        std::lock_guard<std::mutex> lock(mMutex);
++        if (!mFeatures.test(Features::Spinner) || !mRefreshRate) return;
++        const Fps shownRate = (mTeActive.load(std::memory_order_acquire) && mLastDisplayedTeFps > 0)
++                ? Fps::fromValue(mLastDisplayedTeFps)
++                : *mRefreshRate;
++        const auto& buffers = getOrCreateBuffers(shownRate, *mRenderFps, mIsVrrIdle);
++        if (buffers.empty()) return;
++        mFrame = (mFrame + 1) % buffers.size();
++        buffer = buffers[mFrame];
++    }
+     createTransaction().setBuffer(mSurfaceControl->get(), buffer).apply();
+ }
+ 
+diff --git a/services/surfaceflinger/RefreshRateOverlay.h b/services/surfaceflinger/RefreshRateOverlay.h
+index 8da721b169..e584d30d90 100644
+--- a/services/surfaceflinger/RefreshRateOverlay.h
++++ b/services/surfaceflinger/RefreshRateOverlay.h
+@@ -18,6 +18,11 @@
+ 
+ #include "Utils/OverlayUtils.h"
+ 
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <mutex>
++#include <thread>
+ #include <vector>
+ 
+ #include <ftl/flags.h>
+@@ -89,6 +94,10 @@ private:
+         }
+     };
+ 
++    void startTeMonitor();
++    void stopTeMonitor();
++    void teMonitorLoop();
++
+     using BufferCache = ftl::SmallMap<Key, Buffers, 9>;
+     BufferCache mBufferCache;
+ 
+@@ -101,6 +110,15 @@ private:
+     const ftl::Flags<Features> mFeatures;
+ 
+     std::unique_ptr<SurfaceControlHolder> mSurfaceControl;
++
++    mutable std::mutex mMutex;
++    std::mutex mTeCvMutex;
++    std::condition_variable mTeCv;
++    std::atomic<bool> mTeActive{false};
++    bool mStopTeThread = false;
++    std::thread mTePollThread;
++    std::atomic<int> mLastDisplayedTeFps{0};
++    std::chrono::steady_clock::time_point mLastTeRedrawTime{};
+ };
+ 
+ } // namespace android
+-- 
+2.56.1
+

@@ -1,0 +1,3 @@
+# Allow RefreshRateOverlay in SurfaceFlinger to traverse /sys/kernel/oplus_display
+# to read/write the hardware TE refresh rate node (test_te).
+allow surfaceflinger vendor_sysfs_graphics:dir search;

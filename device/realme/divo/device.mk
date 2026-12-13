@@ -69,6 +69,7 @@ PRODUCT_PACKAGES += \
 
 # Face unlock proc nodes. The service rc lives in odm/etc/init.
 PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/init/init.divo.display.rc:$(TARGET_COPY_OUT_ODM)/etc/init/init.divo.display.rc \
     $(LOCAL_PATH)/init/init.divo.face.rc:$(TARGET_COPY_OUT_ODM)/etc/init/init.divo.face.rc
 
 # Sensors

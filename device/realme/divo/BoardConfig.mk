@@ -27,6 +27,8 @@ $(call soong_config_set_bool,qtidisplay,oplus_udfps,true)
 # Kernel: stock RMX3800 dtbo/dtb. Do not point BOARD_PREBUILT_DTBOIMAGE at
 # the source tree — Lineage kernel.mk treats that as a $OUT build output.
 # There is no CONFIG_DIVO_DTB in sm8650-devicetrees yet.
+# Keep ccache out of kernel kconfig, which rejects CC="ccache clang".
+KERNEL_CC := CC=clang LD=ld.lld
 BOARD_CUSTOM_DTBOIMG_MK := $(DEVICE_PATH)/dtbo.mk
 BOARD_CUSTOM_DTBIMG_MK := $(DEVICE_PATH)/dtb.mk
 
