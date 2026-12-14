@@ -1,0 +1,37 @@
+From a31626fdff9aed58e8e14ccd290952e988ca56bf Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 14 Dec 2026 06:30:26 +0300
+Subject: [PATCH] SystemUI: Soften notification swipe haptics
+
+Change-Id: Iadc12a74114da429fbf4ef7b248bb0cb1eabb5b5
+---
+ .../stack/MagneticNotificationRowManagerImpl.kt             | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+index b9d534949b00..cd26a460beb9 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+@@ -272,7 +272,7 @@ constructor(
+         )
+     }
+ 
+-    private fun playThresholdHaptics() = msdlPlayer.playToken(MSDLToken.SWIPE_THRESHOLD_INDICATOR)
++    private fun playThresholdHaptics() = msdlPlayer.playToken(MSDLToken.TAP_LOW_EMPHASIS)
+ 
+     private fun snapNeighborsBack(velocity: Float? = null) {
+         currentMagneticListeners.forEachIndexed { i, target ->
+@@ -560,8 +560,8 @@ constructor(
+                 .setUsage(VibrationAttributes.USAGE_TOUCH)
+                 .setFlags(VibrationAttributes.FLAG_PIPELINED_EFFECT)
+                 .build()
+-        private const val WEAK_VIBRATION_SCALE = 0.2f
+-        private const val STRONG_VIBRATION_SCALE = 0.4f
++        private const val WEAK_VIBRATION_SCALE = 0.1f
++        private const val STRONG_VIBRATION_SCALE = 0.2f
+         // Exponent applied to a normalized translation to make the linear translation exponential
+         private const val VIBRATION_SCALE_EXPONENT = 1.27f
+         // Exponent applied to a vibration scale to compensate for human vibration perception
+-- 
+2.56.1
+
