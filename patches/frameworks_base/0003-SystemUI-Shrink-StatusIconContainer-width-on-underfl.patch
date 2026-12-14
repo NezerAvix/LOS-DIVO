@@ -1,0 +1,48 @@
+From 8128ed686eaf510352367624c349e611a0789be0 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 14 Dec 2026 10:59:01 +0300
+Subject: [PATCH] SystemUI: Shrink StatusIconContainer width on underflow
+
+Change-Id: I860a32a99b20ad498ac3aff792fcc5672eb3776f
+---
+ .../statusbar/phone/StatusIconContainer.java  | 23 ++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
+index e02051df38cb..0ed34a7896a9 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
+@@ -195,8 +195,29 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+                 totalWidth += getViewTotalMeasuredWidth(child) + spacing;
+             }
+         }
++        boolean shrunkForUnderflow = false;
++        if (mShouldRestrictIcons && widthMode != MeasureSpec.UNSPECIFIED && totalWidth > specWidth) {
++            mNeedsUnderflow = true;
++            int fitWidth = mPaddingLeft + mPaddingRight;
++            int fitCount = 0;
++            for (int i = 0; i < visibleCount && i < maxVisible; i++) {
++                View child = mMeasureViews.get(visibleCount - i - 1);
++                int w = getViewTotalMeasuredWidth(child) + mIconSpacing;
++                if (fitWidth + w + mUnderflowWidth <= specWidth) {
++                    fitWidth += w;
++                    fitCount++;
++                } else {
++                    break;
++                }
++            }
++            if (fitCount < visibleCount) {
++                fitWidth += mUnderflowWidth;
++            }
++            totalWidth = Math.min(specWidth, fitWidth);
++            shrunkForUnderflow = true;
++        }
+         setMeasuredDimension(
+-                getMeasuredWidth(widthMode, specWidth, totalWidth),
++                shrunkForUnderflow ? totalWidth : getMeasuredWidth(widthMode, specWidth, totalWidth),
+                 getMeasuredHeight(heightMeasureSpec, mMeasureViews));
+     }
+ 
+-- 
+2.56.1
+
