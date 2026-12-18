@@ -1,5 +1,10 @@
 ## All proprietary files from this list, unless pinned and noted otherwise,
 ## are from realme GT6 (RMX3800_16.0.10.500(CN01)).
+## modem.img is that CN image (sha1 b4face01f6ee0b1e7ec6027ffea1d135c7bda144).
+## oplusstanvbk.img is the exception: RMX3851_16.0.5.1310(EX01),
+## sha1 a244dfdbf090de79330ce923bcc3566ca94ca0c5. The CN board keeps the
+## CN modem; only the region/SAR stanvbk is the global one. Do not
+## replace it with the CN stanvbk on extract.
 
 abl.img;AB
 aop.img;AB

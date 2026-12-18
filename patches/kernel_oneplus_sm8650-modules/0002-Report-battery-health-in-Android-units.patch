@@ -1,0 +1,64 @@
+Subject: [PATCH] Report battery current in microamps and the UI full capacity
+
+charge_full follows the same deep-discharge adjustment as battery_fcc.
+Gauge current is milliamps; Health HAL expects microamps.
+
+diff --git a/oplus/kernel/charger/v2/oplus_chg_gki.c b/oplus/kernel/charger/v2/oplus_chg_gki.c
+index 0e0c1c442b..0c853df883 100644
+--- a/oplus/kernel/charger/v2/oplus_chg_gki.c
++++ b/oplus/kernel/charger/v2/oplus_chg_gki.c
+@@ -682,6 +682,28 @@ static int oplus_gki_get_batt_status(struct oplus_gki_device *chip)
+ 
+ #define KPOC_FORCE_VBUS_MV 5000
+ #define FORCE_VBUS_5V_TIME 10000
++
++/* Same adjustment as battery_fcc_show() in oplus_configfs.c. */
++static int oplus_gki_ui_fcc_mah(struct oplus_gki_device *chip)
++{
++	union mms_msg_data soh = { 0 };
++	union mms_msg_data coeff = { 0 };
++	int fcc = chip->batt_fcc;
++	int design;
++
++	if (chip->gauge_topic == NULL || fcc <= 0)
++		return fcc;
++
++	oplus_mms_get_item_data(chip->gauge_topic, GAUGE_ITEM_SOH, &soh, false);
++	oplus_mms_get_item_data(chip->gauge_topic, GAUGE_ITEM_FCC_COEFF, &coeff, false);
++	if (soh.intval > 0 && soh.intval <= 100 && coeff.intval) {
++		design = oplus_gauge_get_batt_capacity_mah(chip->gauge_topic);
++		if (design > 0)
++			fcc = min(fcc + coeff.intval * soh.intval / 100, design);
++	}
++	return fcc;
++}
++
+ static int battery_psy_get_prop(struct power_supply *psy,
+ 		enum power_supply_property prop,
+ 		union power_supply_propval *pval)
+@@ -784,7 +806,10 @@ static int battery_psy_get_prop(struct power_supply *psy,
+ 		else
+ 			rc = oplus_mms_get_item_data(chip->gauge_topic, GAUGE_ITEM_CURR,
+ 						     &data, (chip->wired_online || chip->wls_online));
+-		pval->intval = data.intval;
++		/* Gauge current is milliamps. Android Health wants microamps,
++		 * same as the USB supply which already multiplies ibus by 1000.
++		 */
++		pval->intval = data.intval * 1000;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+ 		pval->intval = 6500000;
+@@ -822,7 +847,12 @@ static int battery_psy_get_prop(struct power_supply *psy,
+ 		pval->intval = chip->batt_capacity_mah * 1000;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
+-		pval->intval = chip->batt_fcc * 1000;
++		/* Settings health is charge_full / charge_full_design.
++		 * batt_fcc is the raw gauge register. The value Oplus publishes
++		 * as battery_fcc adds the deep-discharge coefficient, which is
++		 * what lines up with the reported SOH.
++		 */
++		pval->intval = oplus_gki_ui_fcc_mah(chip) * 1000;
+ 		break;
+ 	case POWER_SUPPLY_PROP_ENERGY_FULL:
+ 		oplus_gauge_get_qmax(chip->gauge_topic, 0, &batt_qmax_0);
