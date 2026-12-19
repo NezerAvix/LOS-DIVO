@@ -1,0 +1,55 @@
+Subject: [PATCH] recovery: Ask before installing an unverified or older zip on user builds
+
+User recovery refused a foreign-signed zip and a downgrade outright. Show the same confirmation userdebug already shows.
+
+diff --git a/recovery.cpp b/recovery.cpp
+index 44c7261f..1dc1cabb 100644
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -179,34 +179,24 @@ bool ask_to_ab_reboot(Device* device) {
+ }
+ 
+ bool ask_to_continue_unverified(Device* device) {
+-  if (get_build_type() == "user") {
+-    return false;
+-  } else {
+-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
+-    return yes_no(device, "Signature verification failed", "Install anyway?");
+-  }
++  // User builds still ask. A foreign-signed zip is installed only after confirmation.
++  device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
++  return yes_no(device, "Signature verification failed", "Install anyway?");
+ }
+ 
+ bool ask_to_continue_downgrade(Device* device) {
+-  if (get_build_type() == "user") {
+-    return false;
+-  } else {
+-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
+-    return yes_no(device, "This package will downgrade your system", "Install anyway?");
+-  }
++  // User builds still ask. A downgrade is installed only after confirmation.
++  device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
++  return yes_no(device, "This package will downgrade your system", "Install anyway?");
+ }
+ 
+ bool ask_to_continue_spl_downgrade(Device* device) {
+-  if (get_build_type() == "user") {
+-    return false;
+-  } else {
+-    device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
+-    return yes_no(device,
+-      "WARNING: Security patch level downgrade detected. "
+-      "This may require formatting data. "
+-      "Device may brick if hardware rollback protection is enabled. ",
+-      "Install anyway?");
+-  }
++  device->GetUI()->SetProgressType(RecoveryUI::EMPTY);
++  return yes_no(device,
++    "WARNING: Security patch level downgrade detected. "
++    "This may require formatting data. "
++    "Device may brick if hardware rollback protection is enabled. ",
++    "Install anyway?");
+ }
+ 
+ static bool ask_to_wipe_data(Device* device) {
