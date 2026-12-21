@@ -1,18 +1,105 @@
-From 8128ed686eaf510352367624c349e611a0789be0 Mon Sep 17 00:00:00 2001
+From 5e48d6494f577d10c93a52c068aace576642da27 Mon Sep 17 00:00:00 2001
 From: jordan <jordan@localhost>
 Date: Mon, 14 Dec 2026 10:59:01 +0300
 Subject: [PATCH] SystemUI: Shrink StatusIconContainer width on underflow
 
 Change-Id: I860a32a99b20ad498ac3aff792fcc5672eb3776f
 ---
- .../statusbar/phone/StatusIconContainer.java  | 23 ++++++++++++++++++-
- 1 file changed, 22 insertions(+), 1 deletion(-)
+ .../statusbar/phone/StatusIconContainer.java  | 110 ++++++++++++++++--
+ 1 file changed, 99 insertions(+), 11 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
-index e02051df38cb..0ed34a7896a9 100644
+index e02051df38cb..c0ed8ce937e8 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusIconContainer.java
-@@ -195,8 +195,29 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+@@ -31,9 +31,11 @@ import android.graphics.Paint.Style;
+ import android.util.AttributeSet;
+ import android.util.Log;
+ import android.view.View;
++import android.view.ViewGroup;
+ 
+ import com.android.keyguard.AlphaOptimizedLinearLayout;
+ import com.android.systemui.res.R;
++import com.android.systemui.statusbar.StatusBarIconView;
+ import com.android.systemui.statusbar.StatusIconDisplayable;
+ import com.android.systemui.statusbar.notification.stack.AnimationFilter;
+ import com.android.systemui.statusbar.notification.stack.AnimationProperties;
+@@ -88,6 +90,7 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         super(context, attrs);
+         mConfiguration = new Configuration(context.getResources().getConfiguration());
+         reloadDimens();
++        setClipChildren(false);
+         setWillNotDraw(!DEBUG_OVERFLOW);
+     }
+ 
+@@ -116,7 +119,8 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         mIconSpacing = getResources().getDimensionPixelSize(R.dimen.status_bar_system_icon_spacing);
+         int radius = getResources().getDimensionPixelSize(R.dimen.overflow_dot_radius);
+         mStaticDotDiameter = 2 * radius;
+-        mUnderflowWidth = mIconDotFrameWidth + (MAX_DOTS - 1) * (mStaticDotDiameter + mDotPadding);
++        mUnderflowWidth = mStaticDotDiameter + 2 * mDotPadding
++                + (MAX_DOTS - 1) * (mStaticDotDiameter + mDotPadding);
+     }
+ 
+     @Override
+@@ -159,7 +163,55 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         mMeasureViews.clear();
+         int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+-        final int specWidth = MeasureSpec.getSize(widthMeasureSpec);
++        int specWidth = MeasureSpec.getSize(widthMeasureSpec);
++        if (mShouldRestrictIcons && getParent() instanceof ViewGroup parent
++                && parent.getId() == R.id.system_icons
++                && parent.getParent() instanceof ViewGroup endContent
++                && endContent.getId() == R.id.status_bar_end_side_content
++                && endContent.getParent() instanceof View endContainer
++                && endContainer.getId() == R.id.status_bar_end_side_container) {
++            int containerWidth = endContainer.getMeasuredWidth();
++            if (containerWidth <= 0) {
++                containerWidth = endContainer.getWidth();
++            }
++            if (containerWidth > 0) {
++                int usedBySiblings = endContainer.getPaddingStart() + endContainer.getPaddingEnd()
++                        + endContent.getPaddingStart() + endContent.getPaddingEnd()
++                        + parent.getPaddingStart() + parent.getPaddingEnd();
++                boolean hasNetworkTraffic = false;
++                for (int i = 0; i < endContent.getChildCount(); i++) {
++                    View sibling = endContent.getChildAt(i);
++                    if (sibling != parent && sibling.getVisibility() == View.VISIBLE) {
++                        int sw = sibling.getMeasuredWidth();
++                        if (sw <= 0) sw = sibling.getWidth();
++                        usedBySiblings += sw;
++                        if (sibling.getId() == R.id.network_traffic_holder_end && sw > 0) {
++                            hasNetworkTraffic = true;
++                        }
++                        if (sibling.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
++                            usedBySiblings += mlp.getMarginStart() + mlp.getMarginEnd();
++                        }
++                    }
++                }
++                for (int i = 0; i < parent.getChildCount(); i++) {
++                    View sibling = parent.getChildAt(i);
++                    if (sibling != this && sibling.getVisibility() == View.VISIBLE) {
++                        int sw = sibling.getMeasuredWidth();
++                        if (sw <= 0) sw = sibling.getWidth();
++                        usedBySiblings += sw;
++                        if (sibling.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
++                            usedBySiblings += mlp.getMarginStart() + mlp.getMarginEnd();
++                        }
++                    }
++                }
++                if (hasNetworkTraffic) {
++                    // Keep a small buffer from the camera cutout margin consumption.
++                    usedBySiblings += 2 * mDotPadding;
++                }
++                specWidth = Math.max(0, containerWidth - usedBySiblings);
++                widthMode = MeasureSpec.AT_MOST;
++            }
++        }
+         final int count = getChildCount();
+         // Collect all of the views which want to be laid out
+         for (int i = 0; i < count; i++) {
+@@ -195,8 +247,29 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
                  totalWidth += getViewTotalMeasuredWidth(child) + spacing;
              }
          }
@@ -43,6 +130,78 @@ index e02051df38cb..0ed34a7896a9 100644
                  getMeasuredHeight(heightMeasureSpec, mMeasureViews));
      }
  
+@@ -341,9 +414,11 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+ 
+             // Move translationX to the spot within StatusIconContainer's layout to add the view
+             // without cutting off the child view.
++            int trim = getIconTrim(child);
+             translationX -= getViewTotalWidth(child);
+             childState.visibleState = STATE_ICON;
+-            childState.setXTranslation(translationX);
++            childState.iconTrim = trim;
++            childState.setXTranslation(translationX - trim);
+             mLayoutStates.add(0, childState);
+ 
+             // Shift translationX over by mIconSpacing for the next view.
+@@ -363,21 +438,22 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         int firstUnderflowIndex = -1;
+         for (int i = totalVisible - 1; i >= 0; i--) {
+             StatusIconState state = mLayoutStates.get(i);
++            float slotLeft = state.getXTranslation() + state.iconTrim;
+             // Allow room for underflow if we found we need it in onMeasure
+-            if ((mNeedsUnderflow && (state.getXTranslation() < (contentStart + mUnderflowWidth)))
++            if ((mNeedsUnderflow && (slotLeft < (contentStart + mUnderflowWidth)))
+                     || (mShouldRestrictIcons && (visible >= maxVisible))) {
+                 firstUnderflowIndex = i;
+                 break;
+             }
+             mUnderflowStart = (int) Math.max(
+-                    contentStart, state.getXTranslation() - mUnderflowWidth - mIconSpacing);
++                    contentStart, slotLeft - mUnderflowWidth - mIconSpacing);
+             visible++;
+         }
+ 
+         if (firstUnderflowIndex != -1) {
+             int totalDots = 0;
+             int dotWidth = mStaticDotDiameter + mDotPadding;
+-            int dotOffset = mUnderflowStart + mUnderflowWidth - mIconDotFrameWidth;
++            int dotOffset = mUnderflowStart + (mUnderflowWidth - mIconDotFrameWidth) / 2;
+             for (int i = firstUnderflowIndex; i >= 0; i--) {
+                 StatusIconState state = mLayoutStates.get(i);
+                 if (totalDots < MAX_DOTS) {
+@@ -430,16 +506,28 @@ public class StatusIconContainer extends AlphaOptimizedLinearLayout {
+         return (StatusIconState) child.getTag(R.id.status_bar_view_state_tag);
+     }
+ 
+-    private static int getViewTotalMeasuredWidth(View child) {
+-        return child.getMeasuredWidth() + child.getPaddingStart() + child.getPaddingEnd();
++    private int getIconTrim(View child) {
++        if (child instanceof StatusBarIconView
++                && child.getPaddingStart() == 0 && child.getPaddingEnd() == 0
++                && Math.max(child.getMeasuredWidth(), child.getWidth()) >= mIconDotFrameWidth) {
++            return mDotPadding;
++        }
++        return 0;
++    }
++
++    private int getViewTotalMeasuredWidth(View child) {
++        return Math.max(0, child.getMeasuredWidth() + child.getPaddingStart()
++                + child.getPaddingEnd() - 2 * getIconTrim(child));
+     }
+ 
+-    private static int getViewTotalWidth(View child) {
+-        return child.getWidth() + child.getPaddingStart() + child.getPaddingEnd();
++    private int getViewTotalWidth(View child) {
++        return Math.max(0, child.getWidth() + child.getPaddingStart()
++                + child.getPaddingEnd() - 2 * getIconTrim(child));
+     }
+ 
+     /** A {@link ViewState} that also stores the icon's visibility state. */
+     public static class StatusIconState extends ViewState {
++        int iconTrim = 0;
+ 
+         public StatusIconState() {
+             super(false /* usePhysicsForMovement */);
 -- 
 2.56.1
 
