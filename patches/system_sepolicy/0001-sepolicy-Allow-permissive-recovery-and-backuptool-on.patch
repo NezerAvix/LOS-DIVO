@@ -1,0 +1,28 @@
+From 4310b3d934b8c49e71bd6fc6fcea64af6fb4625b Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 21 Dec 2026 16:40:51 +0300
+Subject: [PATCH] sepolicy: Allow permissive recovery and backuptool on user
+ builds
+
+Change-Id: I8f88f05cfa646164a1208d68c28ba1261a82af6c
+---
+ build/soong/policy.go | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/build/soong/policy.go b/build/soong/policy.go
+index 97ac07979..a21a11a67 100644
+--- a/build/soong/policy.go
++++ b/build/soong/policy.go
+@@ -579,7 +579,8 @@ func (c *policyBinary) GenerateAndroidBuildActions(ctx android.ModuleContext) {
+ 			Input(bin).
+ 			Text("permissive")
+ 		// Filter-out domains listed in permissive_domains_on_user_builds
+-		allowedDomains := c.properties.Permissive_domains_on_user_builds
++		// LineageOS recovery and backuptool (addon.d) require permissive mode even on user builds.
++		allowedDomains := append([]string{"recovery", "backuptool"}, c.properties.Permissive_domains_on_user_builds...)
+ 		if len(allowedDomains) != 0 {
+ 			cmd.Text("| { grep -Fxv")
+ 			for _, d := range allowedDomains {
+-- 
+2.56.1
+

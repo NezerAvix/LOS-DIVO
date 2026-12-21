@@ -1,0 +1,34 @@
+From 045d49afdfb73c5b241c96c23bfbd84d7eedbad4 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 21 Dec 2026 16:40:51 +0300
+Subject: [PATCH] update_engine: Run backuptool on user builds
+
+Change-Id: I395424ba48fdd220487faef68af7e6cc200aa26e
+---
+ Android.bp | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index 4c4b3f79..e0c14d51 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -214,13 +214,9 @@ cc_defaults {
+         "libprocessgroup",
+         "libselinux",
+     ],
+-    product_variables: {
+-        debuggable: {
+-            cflags: [
+-                "-DRUN_BACKUPTOOL",
+-            ],
+-        },
+-    },
++    cflags: [
++        "-DRUN_BACKUPTOOL",
++    ],
+ }
+ 
+ cc_defaults {
+-- 
+2.56.1
+

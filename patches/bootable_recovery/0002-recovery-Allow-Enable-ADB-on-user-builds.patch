@@ -1,0 +1,39 @@
+From 49fe0f0a62a64d1c32bf3eaac7f41e4290cec580 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 21 Dec 2026 16:40:51 +0300
+Subject: [PATCH] recovery: Allow Enable ADB on user builds
+
+Change-Id: Icc3469f702cb635c893deddfcbc8cf8053e234ea
+---
+ recovery.cpp      | 1 +
+ recovery_main.cpp | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/recovery.cpp b/recovery.cpp
+index 1dc1cabb..a4b46665 100644
+--- a/recovery.cpp
++++ b/recovery.cpp
+@@ -640,6 +640,7 @@ change_menu:
+ 
+       case Device::ENABLE_ADB:
+         android::base::SetProperty("ro.adb.secure.recovery", "0");
++        android::base::SetProperty("service.adb.root", "1");
+         android::base::SetProperty("ctl.restart", "adbd");
+         device->RemoveMenuItemForAction(Device::ENABLE_ADB);
+         device->GoHome();
+diff --git a/recovery_main.cpp b/recovery_main.cpp
+index 3dc4c400..ccff2e5c 100644
+--- a/recovery_main.cpp
++++ b/recovery_main.cpp
+@@ -497,7 +497,7 @@ int main(int argc, char** argv) {
+     device->RemoveMenuItemForAction(Device::ENTER_RESCUE);
+   }
+ 
+-  if (get_build_type() != "userdebug") {
++  if (get_build_type() != "user" && get_build_type() != "userdebug") {
+     device->RemoveMenuItemForAction(Device::ENABLE_ADB);
+   }
+ 
+-- 
+2.56.1
+
