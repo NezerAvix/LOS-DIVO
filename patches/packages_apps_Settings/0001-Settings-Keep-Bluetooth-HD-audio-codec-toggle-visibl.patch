@@ -1,0 +1,25 @@
+From 8cca7002406a4159350a86599152d111ce54859e Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Mon, 21 Dec 2026 16:40:51 +0300
+Subject: [PATCH] Settings: Keep Bluetooth HD audio codec toggle visible
+
+Change-Id: I4a28f90142094ac1cadb69ad288b2ace2341b9b1
+---
+ .../settings/bluetooth/BluetoothDetailsProfilesController.java   | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/com/android/settings/bluetooth/BluetoothDetailsProfilesController.java b/src/com/android/settings/bluetooth/BluetoothDetailsProfilesController.java
+index b6d25a12556..8b1184e8a2c 100644
+--- a/src/com/android/settings/bluetooth/BluetoothDetailsProfilesController.java
++++ b/src/com/android/settings/bluetooth/BluetoothDetailsProfilesController.java
+@@ -570,6 +570,7 @@ public class BluetoothDetailsProfilesController extends BluetoothDetailsControll
+         if (additionalInvisibleProfiles != null) {
+             combinedInvisibleProfiles.addAll(additionalInvisibleProfiles);
+         }
++        combinedInvisibleProfiles.remove(HIGH_QUALITY_AUDIO_PREF_TAG);
+         Log.i(TAG, "Invisible profiles: " + combinedInvisibleProfiles);
+         boolean hasVisibleProfile = false;
+         for (int i = 0; i < mProfilesContainer.getPreferenceCount(); ++i) {
+-- 
+2.56.1
+
