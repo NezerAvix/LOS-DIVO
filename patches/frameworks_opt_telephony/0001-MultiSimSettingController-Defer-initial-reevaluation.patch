@@ -1,0 +1,108 @@
+From af856f90ebe23c8e06edbd62f790d8cef317659b Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Thu, 24 Dec 2026 00:36:30 +0300
+Subject: [PATCH] MultiSimSettingController: Defer initial reevaluation on
+ dual-SIM boot
+
+Change-Id: I1d8474d7dd02c4e7c40dc3ad66bc2cad9f702fac
+---
+ .../telephony/MultiSimSettingController.java  | 60 +++++++++++++++++++
+ 1 file changed, 60 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/MultiSimSettingController.java b/src/java/com/android/internal/telephony/MultiSimSettingController.java
+index 0d068406a5..24a3e6e6d2 100644
+--- a/src/java/com/android/internal/telephony/MultiSimSettingController.java
++++ b/src/java/com/android/internal/telephony/MultiSimSettingController.java
+@@ -93,6 +93,8 @@ public class MultiSimSettingController extends Handler {
+     @VisibleForTesting
+     public static final int EVENT_RADIO_STATE_CHANGED                = 9;
+     private static final int EVENT_PROVISIONED_CHANGED               = 10;
++    private static final int EVENT_DEFERRED_INITIAL_REEVALUATE       = 11;
++    private static final long INITIAL_DUAL_SIM_DEBOUNCE_MS           = 5000L;
+ 
+     @Retention(RetentionPolicy.SOURCE)
+     @IntDef(prefix = {"PRIMARY_SUB_"},
+@@ -145,6 +147,7 @@ public class MultiSimSettingController extends Handler {
+     // and carrier configs are all loaded), we do a reEvaluateAll(). In the first reEvaluateAll(),
+     // mInitialHandling will be true and we won't pop up SIM select dialog.
+     private boolean mInitialHandling = true;
++    private boolean mInitialDebounceElapsed = false;
+ 
+     // Keep a record of which subIds have carrier config loaded. Length of the array is phone count.
+     // The index is phoneId, and value is subId. For example:
+@@ -371,6 +374,10 @@ public class MultiSimSettingController extends Handler {
+             case EVENT_PROVISIONED_CHANGED:
+                 disableDataForNonDefaultNonOpportunisticSubscriptions();
+                 break;
++            case EVENT_DEFERRED_INITIAL_REEVALUATE:
++                mInitialDebounceElapsed = true;
++                reEvaluateAll();
++                break;
+         }
+     }
+ 
+@@ -528,8 +535,61 @@ public class MultiSimSettingController extends Handler {
+                 && !isSatelliteEnabledOrBeingEnabled;
+     }
+ 
++    private boolean shouldDeferInitialReevaluate() {
++        if (!mInitialHandling || mInitialDebounceElapsed || mActiveModemCount <= 1) {
++            return false;
++        }
++        List<SubscriptionInfo> activeSubInfos = mSubscriptionManagerService
++                .getActiveSubscriptionInfoList(mContext.getOpPackageName(),
++                        mContext.getAttributionTag(), true /* isForAllProfile */);
++        int activePrimaryCount = 0;
++        if (activeSubInfos != null) {
++            for (SubscriptionInfo info : activeSubInfos) {
++                if (!info.isOpportunistic()) {
++                    activePrimaryCount++;
++                }
++            }
++        }
++        if (activePrimaryCount >= mActiveModemCount) {
++            return false;
++        }
++        int[] savedDefaults = new int[] {
++                mSubscriptionManagerService.getDefaultDataSubId(),
++                mSubscriptionManagerService.getDefaultVoiceSubId(),
++                mSubscriptionManagerService.getDefaultSmsSubId()
++        };
++        for (int defSubId : savedDefaults) {
++            if (!SubscriptionManager.isValidSubscriptionId(defSubId)) {
++                continue;
++            }
++            boolean isActive = false;
++            if (activeSubInfos != null) {
++                for (SubscriptionInfo info : activeSubInfos) {
++                    if (info.getSubscriptionId() == defSubId) {
++                        isActive = true;
++                        break;
++                    }
++                }
++            }
++            if (!isActive) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private void reEvaluateAll() {
+         if (!isReadyToReevaluate()) return;
++        if (shouldDeferInitialReevaluate()) {
++            if (!hasMessages(EVENT_DEFERRED_INITIAL_REEVALUATE)) {
++                log("Deferring initial reEvaluateAll while waiting for second SIM to initialize");
++                sendEmptyMessageDelayed(EVENT_DEFERRED_INITIAL_REEVALUATE,
++                        INITIAL_DUAL_SIM_DEBOUNCE_MS);
++            }
++            return;
++        }
++        removeMessages(EVENT_DEFERRED_INITIAL_REEVALUATE);
++        mInitialDebounceElapsed = true;
+         updateDefaults();
+         disableDataForNonDefaultNonOpportunisticSubscriptions();
+         deactivateGroupedOpportunisticSubscriptionIfNeeded();
+-- 
+2.56.1
+
