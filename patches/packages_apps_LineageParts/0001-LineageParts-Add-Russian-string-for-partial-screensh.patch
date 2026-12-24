@@ -1,0 +1,23 @@
+From fc01f8655d5c3112715a17d74be6948a174e375c Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Fri, 25 Dec 2026 01:33:11 +0300
+Subject: [PATCH] LineageParts: Add Russian string for partial screenshot
+
+Change-Id: If63233e147590b41b5506b085cbb3e4d2cd03845
+---
+ res/values-ru/strings.xml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/res/values-ru/strings.xml b/res/values-ru/strings.xml
+index 45df1cc..809ea1f 100644
+--- a/res/values-ru/strings.xml
++++ b/res/values-ru/strings.xml
+@@ -541,4 +541,5 @@
+     <string name="sms_security_check_limit_summary">Запрашивать подтверждение при отправке более %s сообщений в минуту</string>
+     <string name="sms_security_check_limit_summary_none">Приложениям запрещено отправлять сообщения без подтверждения</string>
+     <string name="sms_security_check_limit_always_confirm">Подтверждать всегда</string>
++    <string name="hardware_keys_action_partial_screenshot">Частичный скриншот</string>
+ </resources>
+-- 
+2.56.1
+
