@@ -1,0 +1,421 @@
+From f64ad33b8e4589ff023136ff9dbf16b815990842 Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Fri, 25 Dec 2026 01:07:21 +0300
+Subject: [PATCH] Launcher3: Add two-line drawer toggle and app renaming
+
+Change-Id: I38b7502a7d430f2afbf316f42e456b207d95478c
+---
+ .../uioverrides/QuickstepLauncher.java        |  2 +
+ res/drawable/ic_rename_no_shadow.xml          | 11 +++
+ res/values-ru/lineage_strings.xml             |  6 ++
+ res/values/lineage_strings.xml                |  8 ++
+ res/xml/launcher_preferences.xml              |  7 ++
+ src/com/android/launcher3/DeviceProfile.java  | 10 +--
+ .../launcher3/InvariantDeviceProfile.java     |  4 +-
+ src/com/android/launcher3/Launcher.java       |  9 ++-
+ src/com/android/launcher3/icons/IconCache.kt  | 12 ++-
+ .../launcher3/popup/SystemShortcut.java       | 67 ++++++++++++++++
+ .../launcher3/util/CustomLabelManager.kt      | 77 +++++++++++++++++++
+ 11 files changed, 195 insertions(+), 18 deletions(-)
+ create mode 100644 res/drawable/ic_rename_no_shadow.xml
+ create mode 100644 src/com/android/launcher3/util/CustomLabelManager.kt
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index ea1949b625..c5098001df 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -62,6 +62,7 @@ import static com.android.launcher3.popup.SystemShortcut.DONT_SUGGEST_APP;
+ import static com.android.launcher3.popup.SystemShortcut.INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.PRIVATE_PROFILE_INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.REMOVE;
++import static com.android.launcher3.popup.SystemShortcut.RENAME;
+ import static com.android.launcher3.popup.SystemShortcut.UNINSTALL_APP;
+ import static com.android.launcher3.popup.SystemShortcut.WIDGETS;
+ import static com.android.launcher3.taskbar.LauncherTaskbarUIController.ALL_APPS_PAGE_PROGRESS_INDEX;
+@@ -538,6 +539,7 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         }
+ 
+         shortcuts.addAll(getSplitShortcuts());
++        shortcuts.add(RENAME);
+         shortcuts.add(WIDGETS);
+         shortcuts.add(INSTALL);
+         // TODO(b/444744861): Update private space apps to have its own container.
+diff --git a/res/drawable/ic_rename_no_shadow.xml b/res/drawable/ic_rename_no_shadow.xml
+new file mode 100644
+index 0000000000..018722cc70
+--- /dev/null
++++ b/res/drawable/ic_rename_no_shadow.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="@color/materialColorOnSurface">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M20.41,4.94l-1.35,-1.35c-0.78,-0.78 -2.05,-0.78 -2.83,0L3,16.82L3,21h4.18L20.41,7.77c0.79,-0.78 0.79,-2.05 0,-2.83zM6.41,19.06L5,19v-1.36l9.82,-9.82 1.41,1.41 -9.82,9.83z" />
++</vector>
+diff --git a/res/values-ru/lineage_strings.xml b/res/values-ru/lineage_strings.xml
+index 11b422c11e..2b4bf45948 100644
+--- a/res/values-ru/lineage_strings.xml
++++ b/res/values-ru/lineage_strings.xml
+@@ -31,6 +31,12 @@
+     <string name="settings_edit_widgets_error">Невозможно добавить виджеты на главный экран</string>
+     <string name="desktop_show_labels">Отображать подписи значков на рабочем столе</string>
+     <string name="drawer_show_labels">Отображать подписи значков в меню</string>
++    <string name="drawer_two_line_labels_title">Двухстрочные подписи в меню</string>
++    <string name="drawer_two_line_labels_summary">Показывать длинные названия приложений в две строки</string>
++    <string name="action_rename_app">Переименовать</string>
++    <string name="rename_app_dialog_title">Переименовать приложение</string>
++    <string name="rename_app_hint">Название приложения</string>
++    <string name="rename_app_reset">Сбросить</string>
+     <string name="pref_show_hotseat_qsb_title">Показать строку поиска</string>
+     <string name="pref_show_hotseat_qsb_summary">В нижней части домашнего экрана</string>
+     <string name="drawer_open_keyboard_title">Проведите для начала поиска</string>
+diff --git a/res/values/lineage_strings.xml b/res/values/lineage_strings.xml
+index f223b4c384..4fe45158ab 100644
+--- a/res/values/lineage_strings.xml
++++ b/res/values/lineage_strings.xml
+@@ -48,6 +48,14 @@
+     <!-- Hide labels -->
+     <string name="desktop_show_labels">Show icon labels on desktop</string>
+     <string name="drawer_show_labels">Show icon labels in drawer</string>
++    <string name="drawer_two_line_labels_title">Two-line labels in drawer</string>
++    <string name="drawer_two_line_labels_summary">Show long app names on two lines in app drawer</string>
++
++    <!-- Rename app -->
++    <string name="action_rename_app">Rename</string>
++    <string name="rename_app_dialog_title">Rename app</string>
++    <string name="rename_app_hint">App name</string>
++    <string name="rename_app_reset">Reset</string>
+ 
+     <!-- Search bar -->
+     <string name="pref_show_hotseat_qsb_title">Show search bar</string>
+diff --git a/res/xml/launcher_preferences.xml b/res/xml/launcher_preferences.xml
+index 3ef7795214..ab3351b050 100644
+--- a/res/xml/launcher_preferences.xml
++++ b/res/xml/launcher_preferences.xml
+@@ -94,6 +94,13 @@
+         android:defaultValue="true"
+         android:persistent="true" />
+ 
++    <SwitchPreferenceCompat
++        android:key="pref_enable_two_line_toggle"
++        android:title="@string/drawer_two_line_labels_title"
++        android:summary="@string/drawer_two_line_labels_summary"
++        android:defaultValue="false"
++        android:persistent="true" />
++
+     <SwitchPreferenceCompat
+         android:defaultValue="true"
+         android:key="pref_enable_minus_one"
+diff --git a/src/com/android/launcher3/DeviceProfile.java b/src/com/android/launcher3/DeviceProfile.java
+index fd203ab04c..15fe72b6f9 100644
+--- a/src/com/android/launcher3/DeviceProfile.java
++++ b/src/com/android/launcher3/DeviceProfile.java
+@@ -426,14 +426,8 @@ public class DeviceProfile {
+             hideWorkspaceLabelsIfNotEnoughSpace();
+         }
+ 
+-        if (inv.enableTwoLinesInAllApps
+-                && !(mIsResponsiveGrid && getAllAppsProfile().getMaxAllAppsTextLineCount() == 2)) {
+-            // Add extra textHeight to the existing allAppsCellHeight.
+-            mAllAppsProfile = getAllAppsProfile().copyWithCellHeightPx(
+-                    getAllAppsProfile().getCellHeightPx()
+-                            + Utilities.calculateTextHeight(getAllAppsProfile().getIconTextSizePx())
+-            );
+-        }
++        // Keep the existing compact allAppsCellHeightPx even when two-line labels are enabled;
++        // tall screens already have enough vertical cell padding for a second line.
+ 
+         mBottomSheetProfile = BottomSheetProfile.Factory.createBottomSheetProfile(
+                 getDeviceProperties(),
+diff --git a/src/com/android/launcher3/InvariantDeviceProfile.java b/src/com/android/launcher3/InvariantDeviceProfile.java
+index 92528c022f..5396a705bf 100644
+--- a/src/com/android/launcher3/InvariantDeviceProfile.java
++++ b/src/com/android/launcher3/InvariantDeviceProfile.java
+@@ -399,9 +399,7 @@ public class InvariantDeviceProfile {
+     private void initGridForDisplayOption(
+             LauncherDisplayInfo displayInfo, DisplayOption displayOption) {
+         Context context = displayInfo.context;
+-        enableTwoLinesInAllApps = Flags.enableTwolineToggle()
+-                && Utilities.isEnglishLanguage(context)
+-                && mPrefs.get(ENABLE_TWOLINE_ALLAPPS_TOGGLE);
++        enableTwoLinesInAllApps = mPrefs.get(ENABLE_TWOLINE_ALLAPPS_TOGGLE);
+         mLocale = context.getResources().getConfiguration().locale.toString();
+ 
+         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 9d3341aa30..c94c41bf2b 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -90,6 +90,7 @@ import static com.android.launcher3.model.ItemInstallQueue.FLAG_DRAG_AND_DROP;
+ import static com.android.launcher3.model.data.ItemInfoWithIcon.FLAG_NOT_PINNABLE;
+ import static com.android.launcher3.popup.SystemShortcut.ADD_TO_HOME_SCREEN;
+ import static com.android.launcher3.popup.SystemShortcut.APP_INFO;
++import static com.android.launcher3.popup.SystemShortcut.RENAME;
+ import static com.android.launcher3.popup.SystemShortcut.INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.REMOVE;
+ import static com.android.launcher3.popup.SystemShortcut.WIDGETS;
+@@ -2805,18 +2806,18 @@ public class Launcher extends StatefulActivity<LauncherState>
+     public Stream<SystemShortcut.Factory> getSupportedShortcuts(ItemInfo itemInfo) {
+         int container = itemInfo.container;
+         if (container == CONTAINER_DESKTOP || container == CONTAINER_HOTSEAT) {
+-            return Stream.of(APP_INFO, WIDGETS, INSTALL, REMOVE);
++            return Stream.of(APP_INFO, RENAME, WIDGETS, INSTALL, REMOVE);
+         } else if (container == CONTAINER_ALL_APPS || container == CONTAINER_ALL_APPS_PREDICTION) {
+             // TODO(b/444744861): Update private space apps to have its own container.
+             boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
+                     && (info.runtimeStatusFlags & FLAG_NOT_PINNABLE) == 0;
+             if (isPinnable) {
+-                return Stream.of(APP_INFO, WIDGETS, INSTALL, ADD_TO_HOME_SCREEN);
++                return Stream.of(APP_INFO, RENAME, WIDGETS, INSTALL, ADD_TO_HOME_SCREEN);
+             } else {
+-                return Stream.of(APP_INFO, WIDGETS, INSTALL);
++                return Stream.of(APP_INFO, RENAME, WIDGETS, INSTALL);
+             }
+         }
+-        return Stream.of(APP_INFO, WIDGETS, INSTALL);
++        return Stream.of(APP_INFO, RENAME, WIDGETS, INSTALL);
+     }
+ 
+     /**
+diff --git a/src/com/android/launcher3/icons/IconCache.kt b/src/com/android/launcher3/icons/IconCache.kt
+index d867171847..3ae54eab52 100644
+--- a/src/com/android/launcher3/icons/IconCache.kt
++++ b/src/com/android/launcher3/icons/IconCache.kt
+@@ -58,6 +58,7 @@ import com.android.launcher3.logging.FileLog
+ import com.android.launcher3.model.data.AppInfo
+ import com.android.launcher3.model.data.IconRequestInfo
+ import com.android.launcher3.model.data.ItemInfoWithIcon
++import com.android.launcher3.util.CustomLabelManager
+ import com.android.launcher3.model.data.PackageItemInfo
+ import com.android.launcher3.model.data.WorkspaceItemInfo
+ import com.android.launcher3.pm.InstallSessionHelper
+@@ -365,6 +366,7 @@ constructor(
+     /** Loads and returns the icon for the provided object without adding it to memCache */
+     @Synchronized
+     fun getTitleNoCache(info: CachedObject): String {
++        CustomLabelManager.getLabel(context, info.component, info.user)?.let { return it }
+         val entry =
+             cacheLocked(
+                 info.component,
+@@ -573,14 +575,18 @@ constructor(
+         bitmap?.withFlags(getUserFlagOpLocked(user)) ?: getDefaultIcon(user)
+ 
+     private fun applyCacheEntry(entry: CacheEntry, info: ItemInfoWithIcon) {
+-        info.title = Utilities.trim(entry.title)
++        val customLabel = CustomLabelManager.getLabel(context, info.targetComponent, info.user)
++        info.title = customLabel ?: Utilities.trim(entry.title)
++        val baseDescription =
++            if (customLabel != null) getUserBadgedLabel(customLabel, info.user)
++            else entry.contentDescription
+         info.contentDescription =
+             if (info.isFileSystemFolderItem())
+                 context.getString(
+                     com.android.launcher3.R.string.files_folder_name,
+-                    entry.contentDescription,
++                    baseDescription,
+                 )
+-            else entry.contentDescription
++            else baseDescription
+         info.bitmap = entry.bitmap
+         // Clear any previously set appTitle, if the packageOverride is no longer valid
+         info.appTitle = null
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index 2bfa140d89..c859462634 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -11,6 +11,7 @@ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCH
+ import static com.android.launcher3.logging.StatsLogManager.LauncherEvent.LAUNCHER_SYSTEM_SHORTCUT_WIDGETS_TAP;
+ import static com.android.launcher3.testing.shared.ResourceUtils.INVALID_RESOURCE_HANDLE;
+ 
++import android.app.AlertDialog;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -18,9 +19,12 @@ import android.content.pm.ShortcutInfo;
+ import android.graphics.Rect;
+ import android.os.Process;
+ import android.os.UserHandle;
++import android.text.InputType;
+ import android.util.Log;
+ import android.view.View;
+ import android.view.accessibility.AccessibilityNodeInfo;
++import android.widget.EditText;
++import android.widget.FrameLayout;
+ import android.widget.ImageView;
+ import android.widget.TextView;
+ 
+@@ -31,6 +35,7 @@ import com.android.launcher3.AbstractFloatingView;
+ import com.android.launcher3.AbstractFloatingViewHelper;
+ import com.android.launcher3.DropTargetHandler;
+ import com.android.launcher3.Flags;
++import com.android.launcher3.LauncherAppState;
+ import com.android.launcher3.LauncherModel;
+ import com.android.launcher3.LauncherSettings;
+ import com.android.launcher3.R;
+@@ -48,6 +53,7 @@ import com.android.launcher3.testing.shared.ResourceUtils;
+ import com.android.launcher3.util.ActivityOptionsWrapper;
+ import com.android.launcher3.util.ApiWrapper;
+ import com.android.launcher3.util.ComponentKey;
++import com.android.launcher3.util.CustomLabelManager;
+ import com.android.launcher3.util.InstantAppResolver;
+ import com.android.launcher3.util.PackageManagerHelper;
+ import com.android.launcher3.util.PackageUserKey;
+@@ -269,6 +275,67 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         }
+     }
+ 
++    public static final Factory<ActivityContext> RENAME =
++            (activity, itemInfo, originalView) -> {
++                if (!(itemInfo instanceof ItemInfoWithIcon)
++                        || itemInfo.itemType != LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
++                        || itemInfo.getTargetComponent() == null
++                        || itemInfo.user == null) {
++                    return null;
++                }
++                return new RenameApp<>(activity, itemInfo, originalView);
++            };
++
++    public static class RenameApp<T extends ActivityContext> extends SystemShortcut<T> {
++
++        public RenameApp(T target, ItemInfo itemInfo, @NonNull View originalView) {
++            super(R.drawable.ic_rename_no_shadow, R.string.action_rename_app, target,
++                    itemInfo, originalView, false);
++        }
++
++        @Override
++        public void onClick(View view) {
++            AbstractFloatingView.closeAllOpenViewsExcept(mTarget, TYPE_FOLDER);
++            Context ctx = mTarget.asContext();
++            ComponentName component = mItemInfo.getTargetComponent();
++            UserHandle user = mItemInfo.user;
++            if (component == null || user == null) {
++                return;
++            }
++
++            EditText input = new EditText(ctx);
++            input.setSingleLine(true);
++            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
++            input.setHint(R.string.rename_app_hint);
++            if (mItemInfo.title != null) {
++                input.setText(mItemInfo.title);
++                input.setSelection(input.getText().length());
++            }
++
++            int hPad = (int) (24 * ctx.getResources().getDisplayMetrics().density);
++            int vPad = (int) (8 * ctx.getResources().getDisplayMetrics().density);
++            FrameLayout container = new FrameLayout(ctx);
++            container.setPadding(hPad, vPad, hPad, vPad);
++            container.addView(input);
++
++            new AlertDialog.Builder(ctx)
++                    .setTitle(R.string.rename_app_dialog_title)
++                    .setView(container)
++                    .setPositiveButton(android.R.string.ok, (d, which) -> {
++                        CustomLabelManager.setLabel(ctx, component, user, input.getText());
++                        LauncherAppState.getInstance(ctx).getModel()
++                                .forceReload("rename_app");
++                    })
++                    .setNeutralButton(R.string.rename_app_reset, (d, which) -> {
++                        CustomLabelManager.setLabel(ctx, component, user, null);
++                        LauncherAppState.getInstance(ctx).getModel()
++                                .forceReload("rename_app");
++                    })
++                    .setNegativeButton(android.R.string.cancel, null)
++                    .show();
++        }
++    }
++
+     public static final Factory<ActivityContext> REMOVE = RemoveApp::new;
+ 
+     public static class RemoveApp<T extends ActivityContext> extends SystemShortcut<T> {
+diff --git a/src/com/android/launcher3/util/CustomLabelManager.kt b/src/com/android/launcher3/util/CustomLabelManager.kt
+new file mode 100644
+index 0000000000..118bf7d206
+--- /dev/null
++++ b/src/com/android/launcher3/util/CustomLabelManager.kt
+@@ -0,0 +1,77 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.launcher3.util
++
++import android.content.ComponentName
++import android.content.Context
++import android.os.UserHandle
++import android.os.UserManager
++import java.util.concurrent.ConcurrentHashMap
++
++/** Stores per-component custom app labels globally for the launcher. */
++object CustomLabelManager {
++    private const val PREFS_NAME = "custom_app_labels"
++
++    @Volatile private var loaded = false
++    private val cache = ConcurrentHashMap<String, String>()
++
++    private fun ensureLoaded(context: Context) {
++        if (loaded) return
++        synchronized(this) {
++            if (loaded) return
++            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++            for ((k, v) in prefs.all) {
++                if (v is String && v.isNotBlank()) {
++                    cache[k] = v
++                }
++            }
++            loaded = true
++        }
++    }
++
++    private fun makeKey(context: Context, component: ComponentName, user: UserHandle): String {
++        val um = context.applicationContext.getSystemService(UserManager::class.java)
++        val serial = um?.getSerialNumberForUser(user) ?: 0L
++        return "${component.flattenToString()}#$serial"
++    }
++
++    @JvmStatic
++    fun getLabel(context: Context, component: ComponentName?, user: UserHandle?): String? {
++        if (component == null || user == null) return null
++        ensureLoaded(context)
++        return cache[makeKey(context, component, user)]
++    }
++
++    @JvmStatic
++    fun setLabel(
++        context: Context,
++        component: ComponentName,
++        user: UserHandle,
++        label: CharSequence?,
++    ) {
++        ensureLoaded(context)
++        val key = makeKey(context, component, user)
++        val trimmed = label?.toString()?.trim()
++        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
++        if (trimmed.isNullOrEmpty()) {
++            cache.remove(key)
++            prefs.edit().remove(key).apply()
++        } else {
++            cache[key] = trimmed
++            prefs.edit().putString(key, trimmed).apply()
++        }
++    }
++}
+-- 
+2.56.1
+
