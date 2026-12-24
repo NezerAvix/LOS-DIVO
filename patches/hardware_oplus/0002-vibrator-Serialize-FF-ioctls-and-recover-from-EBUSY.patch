@@ -1,0 +1,202 @@
+From 6b505370383085089872920292d319647e20667f Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Fri, 25 Dec 2026 01:07:21 +0300
+Subject: [PATCH] vibrator: Serialize FF ioctls and recover from EBUSY
+
+Change-Id: I8a53e438df2b11f322482f293bffc0a06f058583
+---
+ aidl/vibrator/qti/Vibrator.cpp       | 50 ++++++++++++++++++++--------
+ aidl/vibrator/qti/include/Vibrator.h |  8 ++++-
+ 2 files changed, 43 insertions(+), 15 deletions(-)
+
+diff --git a/aidl/vibrator/qti/Vibrator.cpp b/aidl/vibrator/qti/Vibrator.cpp
+index 5e3cc14..db2b1b8 100644
+--- a/aidl/vibrator/qti/Vibrator.cpp
++++ b/aidl/vibrator/qti/Vibrator.cpp
+@@ -186,7 +186,7 @@ InputFFDevice::InputFFDevice() {
+  *                    kernel driver, and the rest two parameters are used for returning
+  *                    back the real playing length from kernel driver.
+  */
+-int InputFFDevice::play(int effectId, uint32_t timeoutMs, long* playLengthMs) {
++int InputFFDevice::playLocked(int effectId, uint32_t timeoutMs, long* playLengthMs) {
+     struct ff_effect effect;
+     struct input_event play;
+     int16_t data[CUSTOM_DATA_LEN] = {0, 0, 0};
+@@ -206,7 +206,7 @@ int InputFFDevice::play(int effectId, uint32_t timeoutMs, long* playLengthMs) {
+             ret = TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCRMFF, mCurrAppId));
+             if (ret == -1) {
+                 ALOGE("ioctl EVIOCRMFF failed, errno = %d", -errno);
+-                goto errout;
++                return ret;
+             }
+             mCurrAppId = INVALID_VALUE;
+         }
+@@ -250,9 +250,22 @@ int InputFFDevice::play(int effectId, uint32_t timeoutMs, long* playLengthMs) {
+         effect.replay.delay = 0;
+ 
+         ret = TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCSFF, &effect));
++        if (ret == -1 && errno == EBUSY) {
++            ALOGW("ioctl EVIOCSFF busy, cancelling active FIFO effect and retrying");
++            int16_t stopId = (mCurrAppId != INVALID_VALUE) ? mCurrAppId : 0;
++            memset(&play, 0, sizeof(play));
++            play.type = EV_FF;
++            play.code = stopId;
++            play.value = 0;
++            TEMP_FAILURE_RETRY(write(mVibraFd, (const void*)&play, sizeof(play)));
++            TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCRMFF, stopId));
++            mCurrAppId = INVALID_VALUE;
++            effect.id = INVALID_VALUE;
++            ret = TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCSFF, &effect));
++        }
+         if (ret == -1) {
+             ALOGE("ioctl EVIOCSFF failed, errno = %d", -errno);
+-            goto errout;
++            return ret;
+         }
+ 
+         mCurrAppId = effect.id;
+@@ -274,32 +287,32 @@ int InputFFDevice::play(int effectId, uint32_t timeoutMs, long* playLengthMs) {
+             ALOGE("write failed, errno = %d\n", -errno);
+             ret = TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCRMFF, mCurrAppId));
+             if (ret == -1) ALOGE("ioctl EVIOCRMFF failed, errno = %d", -errno);
+-            goto errout;
++            mCurrAppId = INVALID_VALUE;
++            return -1;
+         }
+     } else if (mCurrAppId != INVALID_VALUE) {
+         ret = TEMP_FAILURE_RETRY(ioctl(mVibraFd, EVIOCRMFF, mCurrAppId));
+         if (ret == -1) {
+             ALOGE("ioctl EVIOCRMFF failed, errno = %d", -errno);
+-            goto errout;
++            return ret;
+         }
+         mCurrAppId = INVALID_VALUE;
+     }
+     return 0;
+-
+-errout:
+-    mCurrAppId = INVALID_VALUE;
+-    return ret;
+ }
+ 
+ int InputFFDevice::on(int32_t timeoutMs) {
+-    return play(INVALID_VALUE, timeoutMs, NULL);
++    std::lock_guard<std::mutex> lock(mLock);
++    return playLocked(INVALID_VALUE, timeoutMs, NULL);
+ }
+ 
+ int InputFFDevice::off() {
+-    return play(INVALID_VALUE, 0, NULL);
++    std::lock_guard<std::mutex> lock(mLock);
++    return playLocked(INVALID_VALUE, 0, NULL);
+ }
+ 
+ int InputFFDevice::setAmplitude(uint8_t amplitude) {
++    std::lock_guard<std::mutex> lock(mLock);
+     int tmp, ret;
+     struct input_event ie;
+ 
+@@ -323,6 +336,7 @@ int InputFFDevice::setAmplitude(uint8_t amplitude) {
+ }
+ 
+ int InputFFDevice::playEffect(int effectId, EffectStrength es, long* playLengthMs) {
++    std::lock_guard<std::mutex> lock(mLock);
+     switch (es) {
+         case EffectStrength::LIGHT:
+             mCurrMagnitude = LIGHT_MAGNITUDE;
+@@ -337,17 +351,18 @@ int InputFFDevice::playEffect(int effectId, EffectStrength es, long* playLengthM
+             return -1;
+     }
+ 
+-    return play(effectId, INVALID_VALUE, playLengthMs);
++    return playLocked(effectId, INVALID_VALUE, playLengthMs);
+ }
+ 
+ int InputFFDevice::playScaled(int effectId, float scale, long* playLengthMs) {
++    std::lock_guard<std::mutex> lock(mLock);
+     if (scale < 0.0f) scale = 0.0f;
+     if (scale > 1.0f) scale = 1.0f;
+     // Scale from silence. The old mapping floored every primitive at LIGHT,
+     // so a keyboard tick was almost as hard as a button click.
+     mCurrMagnitude = (int16_t)(scale * (STRONG_MAGNITUDE / 2));
+     if (scale > 0.0f && mCurrMagnitude < 0x1000) mCurrMagnitude = 0x1000;
+-    return play(effectId, INVALID_VALUE, playLengthMs);
++    return playLocked(effectId, INVALID_VALUE, playLengthMs);
+ }
+ 
+ LedVibratorDevice::LedVibratorDevice() {
+@@ -459,6 +474,7 @@ ndk::ScopedAStatus Vibrator::getCapabilities(int32_t* _aidl_return) {
+ ndk::ScopedAStatus Vibrator::off() {
+     int ret;
+ 
++    ++mComposeSeq;
+     ALOGD("QTI Vibrator off");
+     if (ledVib.mDetected)
+         ret = ledVib.off();
+@@ -473,6 +489,7 @@ ndk::ScopedAStatus Vibrator::on(int32_t timeoutMs,
+                                 const std::shared_ptr<IVibratorCallback>& callback) {
+     int ret;
+ 
++    ++mComposeSeq;
+     ALOGD("Vibrator on for timeoutMs: %d", timeoutMs);
+     if (ledVib.mDetected)
+         ret = ledVib.on(timeoutMs);
+@@ -501,6 +518,7 @@ ndk::ScopedAStatus Vibrator::perform(Effect effect, EffectStrength es,
+     long playLengthMs;
+     int ret;
+ 
++    ++mComposeSeq;
+     ALOGD("Vibrator perform effect %d", effect);
+ 
+     if (ledVib.mDetected) {
+@@ -730,9 +748,13 @@ ndk::ScopedAStatus Vibrator::compose(const std::vector<CompositeEffect>& composi
+     }
+ 
+     auto* device = &ff;
+-    std::thread([device, composite, callback] {
++    auto* seqRef = &mComposeSeq;
++    uint64_t seq = ++mComposeSeq;
++    std::thread([device, seqRef, seq, composite, callback] {
+         for (const auto& effect : composite) {
++            if (seqRef->load() != seq) return;
+             if (effect.delayMs > 0) usleep(effect.delayMs * 1000);
++            if (seqRef->load() != seq) return;
+             if (effect.primitive == CompositePrimitive::NOOP) continue;
+             long playLengthMs = 0;
+             device->playScaled(PrimitiveToEffectId(effect.primitive), effect.scale, &playLengthMs);
+diff --git a/aidl/vibrator/qti/include/Vibrator.h b/aidl/vibrator/qti/include/Vibrator.h
+index 7b4460a..45dc541 100644
+--- a/aidl/vibrator/qti/include/Vibrator.h
++++ b/aidl/vibrator/qti/include/Vibrator.h
+@@ -30,6 +30,8 @@
+ #pragma once
+ 
+ #include <aidl/android/hardware/vibrator/BnVibrator.h>
++#include <atomic>
++#include <mutex>
+ 
+ namespace aidl {
+ namespace android {
+@@ -50,7 +52,8 @@ class InputFFDevice {
+     bool mInExternalControl;
+ 
+   private:
+-    int play(int effectId, uint32_t timeoutMs, long* playLengthMs);
++    int playLocked(int effectId, uint32_t timeoutMs, long* playLengthMs);
++    std::mutex mLock;
+     int mVibraFd;
+     int16_t mCurrAppId;
+     int16_t mCurrMagnitude;
+@@ -92,6 +95,9 @@ class Vibrator : public BnVibrator {
+     ndk::ScopedAStatus getSupportedAlwaysOnEffects(std::vector<Effect>* _aidl_return) override;
+     ndk::ScopedAStatus alwaysOnEnable(int32_t id, Effect effect, EffectStrength strength) override;
+     ndk::ScopedAStatus alwaysOnDisable(int32_t id) override;
++
++  private:
++    std::atomic<uint64_t> mComposeSeq{0};
+ };
+ 
+ }  // namespace vibrator
+-- 
+2.56.1
+
