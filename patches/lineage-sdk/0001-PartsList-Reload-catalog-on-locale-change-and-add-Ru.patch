@@ -1,0 +1,107 @@
+From 40d013ad1aa28c487db992583415414f5b91dedf Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Fri, 25 Dec 2026 01:33:11 +0300
+Subject: [PATCH] PartsList: Reload catalog on locale change and add Russian
+ strings
+
+Change-Id: I8425db16fed7b696699c6c84c6930a9553ee61fb
+---
+ lineage/res/res/values-ru/strings.xml         |  4 ++
+ .../java/lineageos/preference/PartsList.java  | 37 ++++++++++++++++---
+ 2 files changed, 36 insertions(+), 5 deletions(-)
+
+diff --git a/lineage/res/res/values-ru/strings.xml b/lineage/res/res/values-ru/strings.xml
+index 1ca13977..31d42975 100644
+--- a/lineage/res/res/values-ru/strings.xml
++++ b/lineage/res/res/values-ru/strings.xml
+@@ -85,4 +85,8 @@
+     <string name="charging_control_notification_content_limit_reached">Батарея заряжена до %1$d%%</string>
+     <string name="charging_control_notification_content_target">Батарея будет полностью заряжена в %1$s</string>
+     <string name="charging_control_notification_content_target_reached">Батарея заряжена</string>
++    <string name="keyhandler_name_tv">ТВ</string>
++    <string name="keyhandler_name_settings">Настройки</string>
++    <string name="keyhandler_name_input">Вход</string>
++    <string name="keyhandler_name_apps">Приложения</string>
+ </resources>
+diff --git a/packages/LineagePreferenceLib/java/lineageos/preference/PartsList.java b/packages/LineagePreferenceLib/java/lineageos/preference/PartsList.java
+index 7e8445ed..e3946c0f 100644
+--- a/packages/LineagePreferenceLib/java/lineageos/preference/PartsList.java
++++ b/packages/LineagePreferenceLib/java/lineageos/preference/PartsList.java
+@@ -20,6 +20,7 @@ import android.content.pm.PackageManager;
+ import android.content.res.Resources;
+ import android.content.res.TypedArray;
+ import android.content.res.XmlResourceParser;
++import android.os.LocaleList;
+ import android.util.ArrayMap;
+ import android.util.AttributeSet;
+ import android.util.Log;
+@@ -53,35 +54,61 @@ public class PartsList {
+     private final Map<String, PartInfo> mParts = new ArrayMap<>();
+ 
+     private final Context mContext;
++    private LocaleList mLoadedLocales;
+ 
+     private static PartsList sInstance;
+     private static final Object sInstanceLock = new Object();
+ 
+     private PartsList(Context context) {
+-        mContext = context;
+-        loadParts();
++        mContext = context.getApplicationContext() != null
++                ? context.getApplicationContext() : context;
++        loadPartsLocked();
+     }
+ 
+     public static PartsList get(Context context) {
+         synchronized (sInstanceLock) {
+             if (sInstance == null) {
+                 sInstance = new PartsList(context);
++            } else {
++                sInstance.ensureLocaleLocked(context);
+             }
+             return sInstance;
+         }
+     }
+ 
+-    private void loadParts() {
++    private void ensureLocaleLocked(Context context) {
++        final LocaleList current = context.getResources().getConfiguration().getLocales();
+         synchronized (mParts) {
+-            final PackageManager pm = mContext.getPackageManager();
++            if (mLoadedLocales == null || !mLoadedLocales.equals(current)) {
++                mParts.clear();
++                loadPartsLocked(context);
++            }
++        }
++    }
++
++    private void loadPartsLocked() {
++        loadPartsLocked(mContext);
++    }
++
++    private void loadPartsLocked(Context context) {
++        synchronized (mParts) {
++            final PackageManager pm = context.getPackageManager();
+             try {
+-                final Resources r = pm.getResourcesForApplication(LINEAGEPARTS_PACKAGE);
++                final Resources r;
++                if (context.getPackageName().equals(LINEAGEPARTS_PACKAGE)) {
++                    r = context.getResources();
++                } else {
++                    Context partsCtx = context.createPackageContext(LINEAGEPARTS_PACKAGE, 0);
++                    r = partsCtx.createConfigurationContext(
++                            context.getResources().getConfiguration()).getResources();
++                }
+                 if (r == null) {
+                     return;
+                 }
+                 int resId = r.getIdentifier("parts_catalog", "xml", LINEAGEPARTS_PACKAGE);
+                 if (resId > 0) {
+                     loadPartsFromResourceLocked(r, resId, mParts);
++                    mLoadedLocales = context.getResources().getConfiguration().getLocales();
+                 }
+             } catch (PackageManager.NameNotFoundException e) {
+                 // no lineageparts installed
+-- 
+2.56.1
+
