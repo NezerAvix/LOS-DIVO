@@ -324,4 +324,7 @@
     <bool name="config_keyboardVibrationSettingsSupported">true</bool>
     <!-- Short primitive click instead of the full prebaked click. -->
     <item name="config_keyboardHapticFeedbackFixedAmplitude" format="float" type="dimen">0.45</item>
+
+    <!-- Disable lockscreen Hub Mode by default; users can still enable it in Settings. -->
+    <bool name="config_glanceableHubEnabledByDefault">false</bool>
 </resources>
