@@ -1,0 +1,112 @@
+From 4a0b61daa3bcfb9289604a9f47ed1876c05f73ee Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 26 Dec 2026 00:25:19 +0300
+Subject: [PATCH 6/6] SystemUI: Improve Hub Mode swipe detection and falsing
+
+Change-Id: Ie540270e7b5026bbdc9aaf94c7cae39df71f4687
+---
+ .../communal/ui/compose/CommunalContainer.kt      |  6 +++++-
+ .../systemui/classifier/DiagonalClassifier.java   |  4 +++-
+ .../systemui/classifier/ZigZagClassifier.java     |  2 ++
+ .../communal/ui/compose/CommunalSwipeDetector.kt  | 15 ++++++++-------
+ 4 files changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/communal/ui/compose/CommunalContainer.kt b/packages/SystemUI/compose/features/src/com/android/systemui/communal/ui/compose/CommunalContainer.kt
+index 8ad8a36a8b18..e1b1b982ceb2 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/communal/ui/compose/CommunalContainer.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/communal/ui/compose/CommunalContainer.kt
+@@ -149,7 +149,11 @@ val sceneTransitionsV2 = transitions {
+     to(CommunalScenes.Blank, key = CommunalTransitionKeys.Swipe) {
+         spec = tween(durationMillis = TransitionDuration.TO_GLANCEABLE_HUB_DURATION_MS)
+         translate(Communal.Elements.Grid, Edge.End)
+-        if (!Flags.gestureBetweenHubAndLockscreenMotion()) {
++        if (Flags.gestureBetweenHubAndLockscreenMotion()) {
++            distance = UserActionDistance { fromContent, _, _ ->
++                fromContent.targetSize()?.width?.times(0.5f) ?: 0f
++            }
++        } else {
+             timestampRange(endMillis = 167) {
+                 fade(Communal.Elements.Grid)
+                 fade(Communal.Elements.IndicationArea)
+diff --git a/packages/SystemUI/src/com/android/systemui/classifier/DiagonalClassifier.java b/packages/SystemUI/src/com/android/systemui/classifier/DiagonalClassifier.java
+index 8ec48b9e6829..371fd6d13bf9 100644
+--- a/packages/SystemUI/src/com/android/systemui/classifier/DiagonalClassifier.java
++++ b/packages/SystemUI/src/com/android/systemui/classifier/DiagonalClassifier.java
+@@ -18,6 +18,7 @@ package com.android.systemui.classifier;
+ 
+ import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.BRIGHTLINE_FALSING_DIAGONAL_HORIZONTAL_ANGLE_RANGE;
+ import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.BRIGHTLINE_FALSING_DIAGONAL_VERTICAL_ANGLE_RANGE;
++import static com.android.systemui.classifier.Classifier.GLANCEABLE_HUB_SWIPE;
+ import static com.android.systemui.classifier.Classifier.LEFT_AFFORDANCE;
+ import static com.android.systemui.classifier.Classifier.RIGHT_AFFORDANCE;
+ 
+@@ -72,7 +73,8 @@ class DiagonalClassifier extends FalsingClassifier {
+         }
+ 
+         if (interactionType == LEFT_AFFORDANCE
+-                || interactionType == RIGHT_AFFORDANCE) {
++                || interactionType == RIGHT_AFFORDANCE
++                || interactionType == GLANCEABLE_HUB_SWIPE) {
+             return Result.passed(0);
+         }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/classifier/ZigZagClassifier.java b/packages/SystemUI/src/com/android/systemui/classifier/ZigZagClassifier.java
+index 7d1f65d5a5d0..ed0fa44899e0 100644
+--- a/packages/SystemUI/src/com/android/systemui/classifier/ZigZagClassifier.java
++++ b/packages/SystemUI/src/com/android/systemui/classifier/ZigZagClassifier.java
+@@ -21,6 +21,7 @@ import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.BRIGHT
+ import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.BRIGHTLINE_FALSING_ZIGZAG_Y_PRIMARY_DEVIANCE;
+ import static com.android.internal.config.sysui.SystemUiDeviceConfigFlags.BRIGHTLINE_FALSING_ZIGZAG_Y_SECONDARY_DEVIANCE;
+ import static com.android.systemui.classifier.Classifier.BRIGHTNESS_SLIDER;
++import static com.android.systemui.classifier.Classifier.GLANCEABLE_HUB_SWIPE;
+ import static com.android.systemui.classifier.Classifier.MEDIA_CAROUSEL_SWIPE;
+ import static com.android.systemui.classifier.Classifier.MEDIA_SEEKBAR;
+ import static com.android.systemui.classifier.Classifier.SHADE_DRAG;
+@@ -92,6 +93,7 @@ class ZigZagClassifier extends FalsingClassifier {
+             @Classifier.InteractionType int interactionType,
+             double historyBelief, double historyConfidence) {
+         if (interactionType == BRIGHTNESS_SLIDER
++                || interactionType == GLANCEABLE_HUB_SWIPE
+                 || interactionType == MEDIA_SEEKBAR
+                 || interactionType == MEDIA_CAROUSEL_SWIPE
+                 || interactionType == SHADE_DRAG) {
+diff --git a/packages/SystemUI/src/com/android/systemui/communal/ui/compose/CommunalSwipeDetector.kt b/packages/SystemUI/src/com/android/systemui/communal/ui/compose/CommunalSwipeDetector.kt
+index 8e7006114609..bacb8dd25fdb 100644
+--- a/packages/SystemUI/src/com/android/systemui/communal/ui/compose/CommunalSwipeDetector.kt
++++ b/packages/SystemUI/src/com/android/systemui/communal/ui/compose/CommunalSwipeDetector.kt
+@@ -50,17 +50,18 @@ class CommunalSwipeDetector(private var lastDirection: SwipeSource.Resolved? = n
+     }
+ 
+     override fun detectSwipe(change: PointerInputChange): Boolean {
+-        if (
+-            Flags.glanceableHubV2() &&
+-                change.positionChange().y < 0 &&
+-                abs(change.positionChange().y / change.positionChange().x) > TRAVEL_RATIO_THRESHOLD
+-        ) {
++        val dx = change.positionChange().x
++        val dy = change.positionChange().y
++        val absX = abs(dx)
++        val absY = abs(dy)
++
++        if (Flags.glanceableHubV2() && dy < 0 && absY > absX) {
+             lastDirection = Edge.Resolved.Bottom
+             return true
+         }
+ 
+         lastDirection =
+-            if (change.positionChange().x > 0) {
++            if (dx > 0) {
+                 Edge.Resolved.Left
+             } else {
+                 Edge.Resolved.Right
+@@ -68,6 +69,6 @@ class CommunalSwipeDetector(private var lastDirection: SwipeSource.Resolved? = n
+ 
+         // Determine whether the ratio of the distance traveled horizontally to the distance
+         // traveled vertically exceeds the threshold.
+-        return abs(change.positionChange().x / change.positionChange().y) > TRAVEL_RATIO_THRESHOLD
++        return absX > absY * TRAVEL_RATIO_THRESHOLD
+     }
+ }
+-- 
+2.98.0
+
