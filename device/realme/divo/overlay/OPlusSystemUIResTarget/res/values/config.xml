@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Do not cap keyguard/Hub Mode to 60Hz on LTPO 1-120Hz display. -->
+    <integer name="config_keyguardMaxRefreshRate">-1</integer>
+</resources>
