@@ -1,0 +1,85 @@
+From da06a40e734db9f2bf7cea6192539c6f1e66180b Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 26 Dec 2026 00:25:19 +0300
+Subject: [PATCH 5/6] SystemUI: Fix bypass lockscreen shade expansion and media
+ flicker
+
+Change-Id: I6229512f9f09f33d82e7c4f2f6a80cc99512e452
+---
+ .../data/repository/DeviceEntryFaceAuthRepository.kt      | 4 ++++
+ .../media/controls/ui/controller/MediaHierarchyManager.kt | 8 ++++++--
+ .../systemui/shade/QuickSettingsControllerImpl.java       | 3 +--
+ .../android/systemui/statusbar/PulseExpansionHandler.kt   | 1 +
+ 4 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt b/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
+index a7940e8768bb..477de9de2ba7 100644
+--- a/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/deviceentry/data/repository/DeviceEntryFaceAuthRepository.kt
+@@ -17,6 +17,7 @@
+ package com.android.systemui.deviceentry.data.repository
+ 
+ import android.app.StatusBarManager
++import android.hardware.biometrics.BiometricFaceConstants
+ import android.hardware.face.FaceManager
+ import android.os.CancellationSignal
+ import com.android.app.tracing.coroutines.launchTraced as launch
+@@ -502,6 +503,9 @@ constructor(
+             }
+ 
+             override fun onAuthenticationAcquired(acquireInfo: Int) {
++                if (acquireInfo == BiometricFaceConstants.FACE_ACQUIRED_UNKNOWN) {
++                    return
++                }
+                 _authenticationStatus.value = AcquiredFaceAuthenticationStatus(acquireInfo)
+             }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaHierarchyManager.kt b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaHierarchyManager.kt
+index 5a50b879a45e..d2aa99f4e4c8 100644
+--- a/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaHierarchyManager.kt
++++ b/packages/SystemUI/src/com/android/systemui/media/controls/ui/controller/MediaHierarchyManager.kt
+@@ -1301,9 +1301,13 @@ constructor(
+         // When we're on lock screen and the player is not active, we should keep it in QS.
+         // Otherwise it will try to animate a transition that doesn't make sense.
+         if (
+-            location == LOCATION_LOCKSCREEN &&
++            (location == LOCATION_LOCKSCREEN &&
+                 getHost(location)?.visible != true &&
+-                !statusBarStateController.isDozing
++                !statusBarStateController.isDozing) ||
++                (location == LOCATION_QQS &&
++                    bypassController.bypassEnabled &&
++                    statusbarState == StatusBarState.KEYGUARD &&
++                    !statusBarStateController.isDozing)
+         ) {
+             return LOCATION_QS
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/QuickSettingsControllerImpl.java b/packages/SystemUI/src/com/android/systemui/shade/QuickSettingsControllerImpl.java
+index aca00f2446cd..527ac5df506e 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/QuickSettingsControllerImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/QuickSettingsControllerImpl.java
+@@ -736,8 +736,7 @@ public class QuickSettingsControllerImpl implements QuickSettingsController, Dum
+             return false;
+         }
+         boolean keyguardShowing = mBarState == KEYGUARD;
+-        if (!isExpansionEnabled() || mCollapsedOnDown || (keyguardShowing
+-                && mKeyguardBypassController.getBypassEnabled() && !Flags.expandQsBypassEnabled())
++        if (!isExpansionEnabled() || mCollapsedOnDown
+                 || mSplitShadeEnabled) {
+             return false;
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/PulseExpansionHandler.kt b/packages/SystemUI/src/com/android/systemui/statusbar/PulseExpansionHandler.kt
+index d3404d1ea9c1..fdbac7264ee0 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/PulseExpansionHandler.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/PulseExpansionHandler.kt
+@@ -141,6 +141,7 @@ constructor(
+ 
+     private fun canHandleMotionEvent(): Boolean {
+         return wakeUpCoordinator.canShowPulsingHuns &&
++                (statusBarStateController.isDozing || mPulsing) &&
+                 !shadeInteractor.isQsExpanded.value &&
+                 !bouncerShowing
+     }
+-- 
+2.98.0
+
