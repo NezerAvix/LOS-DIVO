@@ -59,13 +59,14 @@ PRODUCT_COPY_FILES += \
 
 # WiFi
 # Modem regdb does not set the ODM NO11AX flag for RU.
+# Override WCNSS_qcom_cfg.ini to filter multicast/broadcast packets during suspend.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/wifi/regdb.bin:$(TARGET_COPY_OUT_ODM)/etc/wifi/kiwi/regdb.bin
+    $(LOCAL_PATH)/configs/wifi/regdb.bin:$(TARGET_COPY_OUT_ODM)/etc/wifi/kiwi/regdb.bin \
+    $(LOCAL_PATH)/configs/wifi/WCNSS_qcom_cfg.ini:$(TARGET_COPY_OUT_VENDOR)/firmware/wlan/qca_cld/kiwi_v2/WCNSS_qcom_cfg.ini
 
 # WiFi firmware symlinks
 PRODUCT_PACKAGES += \
-    firmware_wlan_mac.bin_symlink \
-    firmware_WCNSS_qcom_cfg.ini_symlink
+    firmware_wlan_mac.bin_symlink
 
 # Face unlock proc nodes. The service rc lives in odm/etc/init.
 PRODUCT_COPY_FILES += \
