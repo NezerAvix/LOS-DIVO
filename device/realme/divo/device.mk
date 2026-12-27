@@ -54,8 +54,6 @@ $(call soong_config_set_bool,OPLUS_LINEAGE_TOUCH_HAL,ENABLE_GM,true)
 $(call soong_config_set_bool,OPLUS_LINEAGE_VIBRATOR_HAL,USE_EFFECT_STREAM,true)
 PRODUCT_PACKAGES += \
     vendor.qti.hardware.vibrator.service.oplus
-PRODUCT_COPY_FILES += \
-    $(call find-copy-subdir-files,*,vendor/realme/divo/proprietary/odm/etc/vibrator,$(TARGET_COPY_OUT_ODM)/etc/vibrator)
 
 # WiFi
 # Modem regdb does not set the ODM NO11AX flag for RU.
