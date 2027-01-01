@@ -1,0 +1,166 @@
+From 828e7c33744aa1b1b9426330bd0883970a94536c Mon Sep 17 00:00:00 2001
+From: jordan <jordan@localhost>
+Date: Sat, 2 Jan 2027 01:46:46 +0300
+Subject: [PATCH] SystemUI: Prevent Hub Mode fast swipe rollbacks
+
+- Sanitize VelocityTracker output in NestedDraggable (both detectDrags
+  and nested onPreFling) when Lsq2 flips the velocity sign or explodes
+  on fast 120 Hz swipes.
+- Check lockscreen notification/media/smartspace exclusion bounds only
+  before hub touch tracking starts in GlanceableHubContainerController.
+
+Change-Id: I82d8f7b747761aaf6cc7fa65774de768f99a922f
+---
+ .../compose/gesture/NestedDraggable.kt        | 63 ++++++++++++++++++-
+ .../shade/GlanceableHubContainerController.kt |  3 +-
+ 2 files changed, 63 insertions(+), 3 deletions(-)
+
+diff --git a/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt b/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
+index 73fce1a6a4ce..1666aad41ba0 100644
+--- a/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
++++ b/packages/SystemUI/compose/core/src/com/android/compose/gesture/NestedDraggable.kt
+@@ -344,6 +344,7 @@ private class NestedDraggableNode(
+     private suspend fun PointerInputScope.detectDrags() {
+         // Lazily create the velocity tracker when the pointer input restarts.
+         val velocityTracker = VelocityTracker()
++        val recentSamples = ArrayDeque<Pair<Long, Offset>>(16)
+ 
+         awaitEachGesture {
+             val down = awaitFirstDown(requireUnconsumed = false)
+@@ -418,6 +419,8 @@ private class NestedDraggableNode(
+ 
+             if (drag != null) {
+                 velocityTracker.resetTracking()
++                recentSamples.clear()
++                recentSamples.addLast(down.uptimeMillis to down.position)
+                 val sign =
+                     if (Flags.nesteddraggableGesturePickup()) {
+                         // Check the direction of the latest movement.
+@@ -456,6 +459,7 @@ private class NestedDraggableNode(
+                         drag.type,
+                     )
+                 if (overSlop != 0f) {
++                    recordRecentSample(recentSamples, drag)
+                     onDrag(controller, drag, overSlop, velocityTracker)
+                 }
+ 
+@@ -469,6 +473,7 @@ private class NestedDraggableNode(
+                 val isSuccessful =
+                     try {
+                         val onDrag = { change: PointerInputChange ->
++                            recordRecentSample(recentSamples, change)
+                             onDrag(
+                                 controller,
+                                 change,
+@@ -493,8 +498,10 @@ private class NestedDraggableNode(
+ 
+                 if (isSuccessful) {
+                     val maxVelocity = currentValueOf(LocalViewConfiguration).maximumFlingVelocity
+-                    val velocity =
++                    val rawVelocity =
+                         velocityTracker.calculateVelocity(Velocity(maxVelocity, maxVelocity))
++                    val velocity =
++                        sanitizeVelocity(rawVelocity, recentSamples, maxVelocity)
+                     onDragStopped(controller, velocity)
+                 } else {
+                     onDragStopped(controller, Velocity.Zero)
+@@ -503,6 +510,40 @@ private class NestedDraggableNode(
+         }
+     }
+ 
++    private fun recordRecentSample(
++        samples: ArrayDeque<Pair<Long, Offset>>,
++        change: PointerInputChange,
++    ) {
++        val now = change.uptimeMillis
++        samples.addLast(now to change.position)
++        while (samples.size > 2 && now - samples.first().first > 80L) {
++            samples.removeFirst()
++        }
++    }
++
++    private fun sanitizeVelocity(
++        raw: Velocity,
++        samples: ArrayDeque<Pair<Long, Offset>>,
++        maxVelocity: Float,
++    ): Velocity {
++        if (samples.size < 2) return raw
++        val first = samples.first()
++        val last = samples.last()
++        val dtSec = (last.first - first.first) / 1000f
++        if (dtSec <= 0.005f) return raw
++
++        fun sanitizeAxis(v: Float, delta: Float): Float {
++            val linear = (delta / dtSec).coerceIn(-maxVelocity, maxVelocity)
++            val signFlipped = kotlin.math.abs(delta) > 8f && v * delta < 0f
++            val exploded = kotlin.math.abs(delta) > 8f && kotlin.math.abs(v) > kotlin.math.abs(linear) * 4f
++            return if (signFlipped || exploded) linear else v
++        }
++
++        val dx = last.second.x - first.second.x
++        val dy = last.second.y - first.second.y
++        return Velocity(sanitizeAxis(raw.x, dx), sanitizeAxis(raw.y, dy))
++    }
++
+     private fun onDrag(
+         controller: NestedDraggable.Controller,
+         change: PointerInputChange,
+@@ -718,6 +759,7 @@ private class NestedDraggableNode(
+     }
+ 
+     private fun scrollWithOverscroll(controller: NestedScrollController, offset: Offset): Offset {
++        controller.recordDelta(offset)
+         if (shouldIgnoreDrag(controller.controller)) return offset
+ 
+         return scrollWithOverscroll(offset) { delta ->
+@@ -740,8 +782,11 @@ private class NestedDraggableNode(
+         val controller = nestedScrollController ?: return Velocity.Zero
+         nestedScrollController = null
+ 
++        val maxVelocity = currentValueOf(LocalViewConfiguration).maximumFlingVelocity
++        val sanitized = sanitizeVelocity(available, controller.recentSamples, maxVelocity)
++
+         return nestedScrollDispatcher.coroutineScope
+-            .async { controller.flingWithOverscroll(available) }
++            .async { controller.flingWithOverscroll(sanitized) }
+             .await()
+     }
+ 
+@@ -749,6 +794,20 @@ private class NestedDraggableNode(
+         private val overscrollEffect: OverscrollEffect?,
+         val controller: NestedDraggable.Controller,
+     ) {
++        val recentSamples = ArrayDeque<Pair<Long, Offset>>(16)
++        private var cumulativeOffset = Offset.Zero
++
++        fun recordDelta(delta: Offset) {
++            val now = android.os.SystemClock.uptimeMillis()
++            if (recentSamples.isEmpty()) {
++                recentSamples.addLast(now to Offset.Zero)
++            }
++            cumulativeOffset += delta
++            recentSamples.addLast(now to cumulativeOffset)
++            while (recentSamples.size > 2 && now - recentSamples.first().first > 80L) {
++                recentSamples.removeFirst()
++            }
++        }
+         fun ensureOnDragStoppedIsCalled(start: CoroutineStart = CoroutineStart.DEFAULT) {
+             nestedScrollDispatcher.coroutineScope.launch(start = start) {
+                 flingWithOverscroll(Velocity.Zero)
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/GlanceableHubContainerController.kt b/packages/SystemUI/src/com/android/systemui/shade/GlanceableHubContainerController.kt
+index faad394c1743..a5ab9556127a 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/GlanceableHubContainerController.kt
++++ b/packages/SystemUI/src/com/android/systemui/shade/GlanceableHubContainerController.kt
+@@ -509,7 +509,8 @@ constructor(
+             lockscreenSmartspaceController.isWithinSmartspaceBounds(ev.x.toInt(), ev.y.toInt())
+         val glanceableHubV2 = communalSettingsInteractor.isV2FlagEnabled()
+         if (
+-            !hubShowing &&
++            !isTrackingHubTouch &&
++                !hubShowing &&
+                 (touchOnNotifications || touchOnUmo || touchOnSmartspace || !swipeToHubEnabled)
+         ) {
+             logger.d({
+-- 
+2.98.0
+
